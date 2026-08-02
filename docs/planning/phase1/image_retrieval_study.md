@@ -1,5 +1,7 @@
 # Phase 1 — Image Retrieval Failure Study
 
+> Branch execution plan: [Image Retrieval Baseline Implementation Plan](./image_retrieval_baseline_implementation_plan.md)
+
 ## 1. Phase Summary
 
 **Phase identifier:** MMRA-P1  
