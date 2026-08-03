@@ -1,0 +1,246 @@
+﻿from __future__ import annotations
+
+import base64
+import math
+import mimetypes
+import os
+from pathlib import Path
+from typing import Protocol
+
+from pydantic import BaseModel, Field, ValidationError
+
+try:
+    from openai import OpenAI
+except ImportError:  # pragma: no cover - optional dependency during local edits
+    OpenAI = None
+
+
+GRADE_LABELS = {
+    0: 'irrelevant',
+    1: 'semantically close',
+    2: 'highly relevant',
+}
+
+
+class RankedJudgment(BaseModel):
+    rank: int = Field(ge=1)
+    relevance_grade: int = Field(ge=0, le=2)
+    label: str
+    reason: str
+
+
+class SemanticJudgmentResponse(BaseModel):
+    judgments: list[RankedJudgment]
+
+
+class SemanticJudge(Protocol):
+    def judge(
+        self,
+        query: str,
+        results: list[dict[str, object]],
+    ) -> list[dict[str, object]]:
+        raise NotImplementedError
+
+
+def describe_grade(grade: int) -> str:
+    return GRADE_LABELS.get(grade, 'unknown')
+
+
+def _load_dotenv() -> None:
+    env_path = Path.cwd() / '.env'
+    if not env_path.exists():
+        return
+
+    for raw_line in env_path.read_text(encoding='utf-8').splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith('#'):
+            continue
+        if line.startswith('export '):
+            line = line[len('export '):].strip()
+        if '=' not in line:
+            continue
+        key, value = line.split('=', 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+def _image_data_url(path: Path) -> str:
+    mime_type, _ = mimetypes.guess_type(path.name)
+    if mime_type is None:
+        mime_type = 'image/jpeg'
+    encoded = base64.b64encode(path.read_bytes()).decode('ascii')
+    return f'data:{mime_type};base64,{encoded}'
+
+
+def _response_was_truncated(response: object) -> bool:
+    if getattr(response, 'status', None) != 'incomplete':
+        return False
+    incomplete_details = getattr(response, 'incomplete_details', None)
+    return getattr(incomplete_details, 'reason', None) == 'max_output_tokens'
+
+
+def merge_judgments(
+    results: list[dict[str, object]],
+    judgments: list[RankedJudgment],
+) -> list[dict[str, object]]:
+    judgments_by_rank = {judgment.rank: judgment for judgment in judgments}
+    merged: list[dict[str, object]] = []
+    for index, result in enumerate(results, start=1):
+        rank = int(result.get('rank', index))
+        judgment = judgments_by_rank.get(rank)
+        merged.append(
+            {
+                **result,
+                'semantic_grade': judgment.relevance_grade if judgment else None,
+                'semantic_label': judgment.label if judgment else None,
+                'semantic_reason': judgment.reason if judgment else None,
+            }
+        )
+    return merged
+
+
+def summarize_judgments(results: list[dict[str, object]]) -> dict[str, object]:
+    judged_results = [result for result in results if result.get('semantic_grade') is not None]
+    grade_counts = {grade: 0 for grade in GRADE_LABELS}
+    for result in judged_results:
+        grade = int(result['semantic_grade'])
+        grade_counts[grade] = grade_counts.get(grade, 0) + 1
+    mean_grade = (
+        sum(int(result['semantic_grade']) for result in judged_results) / len(judged_results)
+        if judged_results
+        else None
+    )
+    return {
+        'judged_results': len(judged_results),
+        'highly_relevant': grade_counts.get(2, 0),
+        'semantically_close': grade_counts.get(1, 0),
+        'irrelevant': grade_counts.get(0, 0),
+        'mean_grade': mean_grade,
+    }
+
+
+def semantic_ndcg(results: list[dict[str, object]]) -> float | None:
+    judged_results = [result for result in results if result.get('semantic_grade') is not None]
+    if not judged_results:
+        return None
+
+    gains = [2 ** int(result['semantic_grade']) - 1 for result in judged_results]
+    dcg = sum(gain / math.log2(rank + 2) for rank, gain in enumerate(gains))
+    ideal_gains = sorted(gains, reverse=True)
+    idcg = sum(gain / math.log2(rank + 2) for rank, gain in enumerate(ideal_gains))
+    if idcg == 0:
+        return 0.0
+    return dcg / idcg
+
+
+class OpenAISemanticJudge:
+    def __init__(
+        self,
+        *,
+        model: str | None = None,
+        api_key: str | None = None,
+        client: object | None = None,
+    ) -> None:
+        if client is not None:
+            self.client = client
+        else:
+            if OpenAI is None:
+                raise RuntimeError('openai is not installed')
+            self.client = OpenAI(api_key=api_key)
+        self.model = model or os.environ.get('MMRA_JUDGE_MODEL', 'gpt-5.5')
+
+    def judge(
+        self,
+        query: str,
+        results: list[dict[str, object]],
+    ) -> list[dict[str, object]]:
+        if not results:
+            return []
+
+        ranked_results: list[dict[str, object]] = [
+            {
+                **result,
+                'rank': int(result.get('rank', index)),
+            }
+            for index, result in enumerate(results, start=1)
+        ]
+
+        instructions = [
+            'You are judging semantic relevance between a caption and retrieved images.',
+            'Inspect the image pixels. Do not rely on filenames or similarity scores.',
+            'Return JSON with one judgment per candidate, ordered by rank.',
+            'Use this rubric:',
+            '2 = highly relevant',
+            '1 = semantically close but not exact',
+            '0 = irrelevant',
+            'Each judgment must include rank, relevance_grade, label, and reason.',
+            'Keep the reason short and concrete.',
+        ]
+        content: list[dict[str, object]] = [
+            {'type': 'input_text', 'text': '\n'.join(instructions)},
+            {'type': 'input_text', 'text': f'Query caption: {query}'},
+        ]
+        for result in ranked_results:
+            path = Path(str(result['path']))
+            content.append(
+                {
+                    'type': 'input_text',
+                    'text': f"Candidate rank {int(result['rank'])}: {result['file_name']}",
+                }
+            )
+            content.append(
+                {
+                    'type': 'input_image',
+                    'image_url': _image_data_url(path),
+                }
+            )
+
+        def request_judgment(max_output_tokens: int) -> object:
+            print(
+                f'  judge request: {len(ranked_results)} images, max_output_tokens={max_output_tokens}',
+                flush=True,
+            )
+            response = self.client.responses.create(  # type: ignore[attr-defined]
+                model=self.model,
+                input=[{'role': 'user', 'content': content}],
+                max_output_tokens=max_output_tokens,
+                text={'format': {'type': 'json_object'}},
+            )
+            print('  judge response received', flush=True)
+            return response
+
+        response = request_judgment(2000)
+        raw = getattr(response, 'output_text', '')
+        if getattr(response, 'status', None) == 'incomplete':
+            incomplete_details = getattr(response, 'incomplete_details', None)
+            if getattr(incomplete_details, 'reason', None) == 'max_output_tokens':
+                response = request_judgment(4000)
+                raw = getattr(response, 'output_text', '')
+        if not raw:
+            raise RuntimeError('semantic judge did not return text')
+
+        try:
+            parsed = SemanticJudgmentResponse.model_validate_json(raw)
+        except ValidationError as error:
+            raise RuntimeError(f'could not parse semantic judge output: {error}') from error
+
+        if len(parsed.judgments) != len(ranked_results):
+            raise RuntimeError('semantic judge returned the wrong number of judgments')
+
+        expected_ranks = [int(result['rank']) for result in ranked_results]
+        returned_ranks = [judgment.rank for judgment in parsed.judgments]
+        if expected_ranks != returned_ranks:
+            raise RuntimeError('semantic judge returned judgments out of order')
+
+        return merge_judgments(ranked_results, parsed.judgments)
+
+
+def build_semantic_judge(model: str | None = None) -> SemanticJudge | None:
+    _load_dotenv()
+    model_name = model or os.environ.get('MMRA_JUDGE_MODEL') or 'gpt-5.5'
+    api_key = os.environ.get('OPENAI_API_KEY')
+    if not api_key:
+        return None
+    return OpenAISemanticJudge(model=model_name, api_key=api_key)

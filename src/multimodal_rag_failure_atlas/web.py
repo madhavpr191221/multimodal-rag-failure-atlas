@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import webbrowser
 from pathlib import Path
@@ -10,13 +10,83 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from multimodal_rag_failure_atlas.experiment import ImageSearch
+from multimodal_rag_failure_atlas.judge import SemanticJudge, semantic_ndcg, summarize_judgments
 
 
 STATIC_DIRECTORY = Path(__file__).with_name('static')
 
 
-def create_app(engine: ImageSearch, *, default_top_k: int = 5) -> FastAPI:
-    app = FastAPI(title='Multimodal Image Search')
+def _build_result_payload(
+    result: dict[str, object],
+    *,
+    rank: int,
+    include_semantic: bool,
+) -> dict[str, object]:
+    payload = {
+        'rank': rank,
+        'image_id': result['image_id'],
+        'file_name': result['file_name'],
+        'image_url': f"/images/{result['file_name']}",
+        'similarity': result['score'],
+        'primary_caption': result['captions'][0] if result['captions'] else None,
+        'captions': result['captions'],
+        'semantic_grade': None,
+        'semantic_label': None,
+        'semantic_reason': None,
+    }
+    if include_semantic:
+        payload['semantic_grade'] = result.get('semantic_grade')
+        payload['semantic_label'] = result.get('semantic_label')
+        payload['semantic_reason'] = result.get('semantic_reason')
+    return payload
+
+
+def _search_results(engine: ImageSearch, caption: str, top_k: int) -> list[dict[str, object]]:
+    return [
+        _build_result_payload(result, rank=rank, include_semantic=False)
+        for rank, result in enumerate(engine.search(caption, top_k=top_k), start=1)
+    ]
+
+
+def _raw_search_results(engine: ImageSearch, caption: str, top_k: int) -> list[dict[str, object]]:
+    return [
+        {
+            **result,
+            'rank': rank,
+        }
+        for rank, result in enumerate(engine.search(caption, top_k=top_k), start=1)
+    ]
+
+
+def _judge_results(
+    semantic_judge: SemanticJudge | None,
+    caption: str,
+    results: list[dict[str, object]],
+) -> tuple[list[dict[str, object]], str | None]:
+    if semantic_judge is None:
+        return results, None
+
+    try:
+        judged_results = semantic_judge.judge(caption, results)
+    except Exception as error:  # pragma: no cover - depends on API/runtime
+        return results, str(error)
+
+    return judged_results, None
+
+
+def _summarize_results(results: list[dict[str, object]]) -> dict[str, object] | None:
+    summary = summarize_judgments(results)
+    summary['ndcg_at_k'] = semantic_ndcg(results)
+    return summary
+
+
+def create_app(
+    engine: ImageSearch,
+    *,
+    default_top_k: int = 5,
+    semantic_judge: SemanticJudge | None = None,
+) -> FastAPI:
+    app = FastAPI(title='Multimodal Semantic Image Search')
     image_by_name = {
         str(image['file_name']): Path(str(image['path']))
         for image in engine.images
@@ -30,6 +100,8 @@ def create_app(engine: ImageSearch, *, default_top_k: int = 5) -> FastAPI:
             'indexed_images': len(engine.images),
             'model': engine.model_name,
             'seed': engine.seed,
+            'judge_enabled': semantic_judge is not None,
+            'judge_model': getattr(semantic_judge, 'model', None),
         }
 
     @app.get('/api/search')
@@ -37,23 +109,39 @@ def create_app(engine: ImageSearch, *, default_top_k: int = 5) -> FastAPI:
         caption: str = Query(min_length=1),
         top_k: int = Query(default=default_top_k, ge=1, le=20),
     ) -> dict[str, object]:
-        results = engine.search(caption, top_k=top_k)
+        payload_results = _search_results(engine, caption, top_k)
         return {
             'query': caption,
-            'results': [
-                {
-                    'rank': rank,
-                    'image_id': result['image_id'],
-                    'file_name': result['file_name'],
-                    'image_url': f"/images/{result['file_name']}",
-                    'similarity': result['score'],
-                    'primary_caption': result['captions'][0]
-                    if result['captions']
-                    else None,
-                    'captions': result['captions'],
-                }
-                for rank, result in enumerate(results, start=1)
-            ],
+            'results': payload_results,
+            'semantic_summary': None,
+            'judge': {
+                'enabled': semantic_judge is not None,
+                'model': getattr(semantic_judge, 'model', None),
+                'error': None,
+            },
+        }
+
+    @app.get('/api/judge')
+    def judge(
+        caption: str = Query(min_length=1),
+        top_k: int = Query(default=default_top_k, ge=1, le=20),
+    ) -> dict[str, object]:
+        raw_results = _raw_search_results(engine, caption, top_k)
+        judged_results, judge_error = _judge_results(semantic_judge, caption, raw_results)
+        payload_results = [
+            _build_result_payload(result, rank=int(result['rank']), include_semantic=True)
+            for result in judged_results
+        ]
+        semantic_summary = _summarize_results(payload_results) if judge_error is None and semantic_judge is not None else None
+        return {
+            'query': caption,
+            'results': payload_results,
+            'semantic_summary': semantic_summary,
+            'judge': {
+                'enabled': semantic_judge is not None,
+                'model': getattr(semantic_judge, 'model', None),
+                'error': judge_error,
+            },
         }
 
     @app.get('/images/{file_name}')
@@ -73,8 +161,13 @@ def launch_web(
     default_top_k: int = 5,
     host: str = '127.0.0.1',
     port: int = 7860,
+    semantic_judge: SemanticJudge | None = None,
 ) -> None:
-    app = create_app(engine, default_top_k=default_top_k)
+    app = create_app(
+        engine,
+        default_top_k=default_top_k,
+        semantic_judge=semantic_judge,
+    )
     browser_timer = Timer(1, lambda: webbrowser.open(f'http://{host}:{port}'))
     browser_timer.daemon = True
     browser_timer.start()

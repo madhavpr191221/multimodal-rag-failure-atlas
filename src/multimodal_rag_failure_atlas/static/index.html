@@ -1,9 +1,9 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Search a COCO image index using natural-language captions.">
+  <meta name="description" content="Semantic caption-to-image retrieval with multimodal judgments.">
   <title>Visual Retrieval Lab</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -11,44 +11,109 @@
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <div class="ambient ambient-one"></div>
-  <div class="ambient ambient-two"></div>
-
-  <main class="shell">
+  <main class="app-shell">
     <header class="hero">
-      <div class="eyebrow"><span></span> Phase 1 · Text-to-image retrieval</div>
-      <h1>Search images by <em>meaning.</em></h1>
-      <p class="hero-copy">Describe a scene. CLIP embeds your text, Qdrant searches the image index, and the closest visual matches appear below.</p>
-
-      <form id="search-form" class="search-panel">
-        <label class="query-field">
-          <span>Natural-language query</span>
-          <input id="caption" name="caption" type="search" placeholder="Try: A dog running through grass" autocomplete="off" required>
-        </label>
-        <label class="count-field">
-          <span>Results</span>
-          <select id="top-k" name="top-k"></select>
-        </label>
-        <button id="search-button" type="submit">
-          <span>Search index</span>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
-        </button>
-      </form>
-
-      <div id="index-meta" class="index-meta" aria-live="polite"></div>
+      <p class="eyebrow">Phase 1 · Caption to image retrieval</p>
+      <div class="hero-copy-wrap">
+        <h1>Search images by meaning.</h1>
+        <p class="hero-copy">
+          Enter a caption, retrieve the nearest images, and inspect both the visual matches and the multimodal semantic grades.
+        </p>
+      </div>
     </header>
 
-    <section class="results-section" aria-labelledby="results-title">
-      <div class="section-heading">
-        <div>
-          <p class="section-kicker">Nearest neighbours</p>
-          <h2 id="results-title">Retrieved images</h2>
-        </div>
-        <p id="result-summary" class="result-summary">Run a query to inspect the index.</p>
-      </div>
+    <section class="workspace">
+      <aside class="control-rail">
+        <form id="search-form" class="panel search-panel">
+          <div class="panel-header compact">
+            <p class="section-kicker">Query</p>
+            <h2>Caption search</h2>
+          </div>
 
-      <div id="status" class="status" role="status"></div>
-      <div id="results" class="results-grid"></div>
+          <label class="query-field">
+            <span>Caption</span>
+            <input id="caption" name="caption" type="search" placeholder="Try: A dog running through grass" autocomplete="off" required>
+          </label>
+
+          <div class="prompt-pills" aria-label="Sample captions">
+            <button type="button" class="pill" data-caption="A dog running through grass">Dog in grass</button>
+            <button type="button" class="pill" data-caption="A person holding an umbrella in the rain">Umbrella in rain</button>
+            <button type="button" class="pill" data-caption="People on a beach with surfboards">Beach surfers</button>
+          </div>
+
+          <div class="row-fields">
+            <label class="count-field">
+              <span>Top K</span>
+              <select id="top-k" name="top-k"></select>
+            </label>
+            <div class="read-only-field">
+              <span>Judge</span>
+              <strong id="judge-state">Semantic scoring enabled</strong>
+            </div>
+          </div>
+
+          <button id="search-button" type="submit">
+            <span>Search index</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+          </button>
+        </form>
+
+        <section class="panel card-panel">
+          <div class="panel-header compact">
+            <p class="section-kicker">Index</p>
+            <h2>Configuration</h2>
+          </div>
+          <div id="index-meta" class="meta-list" aria-live="polite"></div>
+        </section>
+
+        <section class="panel semantic-panel">
+          <div class="panel-header compact">
+            <p class="section-kicker">Semantic judge</p>
+            <h2>Grading summary</h2>
+          </div>
+          <div class="summary-grid">
+            <div class="summary-card high">
+              <span class="summary-label">High</span>
+              <strong id="summary-high">0</strong>
+              <span id="summary-high-rate">0%</span>
+            </div>
+            <div class="summary-card mid">
+              <span class="summary-label">Close</span>
+              <strong id="summary-mid">0</strong>
+              <span id="summary-mid-rate">0%</span>
+            </div>
+            <div class="summary-card low">
+              <span class="summary-label">Irrelevant</span>
+              <strong id="summary-low">0</strong>
+              <span id="summary-low-rate">0%</span>
+            </div>
+            <div class="summary-card neutral">
+              <span class="summary-label">nDCG@k</span>
+              <strong id="summary-ndcg">—</strong>
+              <span id="summary-judged">Not judged yet</span>
+            </div>
+          </div>
+        </section>
+
+        <div id="status" class="status" role="status"></div>
+      </aside>
+
+      <section class="results-pane" aria-labelledby="results-title">
+        <div class="section-heading">
+          <div>
+            <p class="section-kicker">Results</p>
+            <h2 id="results-title">Retrieved images</h2>
+          </div>
+          <p id="result-summary" class="result-summary">Run a query to inspect the index.</p>
+        </div>
+
+        <div id="results" class="results-grid">
+          <div class="empty-state">
+            <h3>No query yet</h3>
+            <p>Type a caption on the left, then retrieve the nearest images and inspect the captions behind each result.</p>
+          </div>
+        </div>
+      </section>
     </section>
   </main>
 
@@ -58,10 +123,14 @@
         <img class="result-image" alt="">
         <span class="rank-badge"></span>
         <span class="score-badge"></span>
+        <span class="semantic-badge"></span>
       </div>
       <div class="card-body">
-        <p class="file-name"></p>
-        <p class="primary-caption"></p>
+        <div class="card-topline">
+          <p class="file-name"></p>
+          <p class="primary-caption"></p>
+        </div>
+        <p class="semantic-note"></p>
         <details class="annotations">
           <summary>Show all COCO captions <span class="caption-count"></span></summary>
           <ol></ol>

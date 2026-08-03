@@ -10,6 +10,7 @@ from multimodal_rag_failure_atlas.experiment import (
     DEFAULT_MODEL,
     ImageSearch,
 )
+from multimodal_rag_failure_atlas.judge import build_semantic_judge
 
 
 def _add_common_arguments(parser: argparse.ArgumentParser) -> None:
@@ -19,6 +20,7 @@ def _add_common_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument('--seed', type=int, default=17)
     parser.add_argument('--model', default=DEFAULT_MODEL)
     parser.add_argument('--device', default='auto')
+    parser.add_argument('--judge-model', default=None)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -32,7 +34,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     evaluate_parser = commands.add_parser('evaluate')
     evaluate_parser.add_argument('--output', type=Path, default=Path('outputs'))
+    evaluate_parser.add_argument('--similarity-batch-size', type=int, default=256)
     _add_common_arguments(evaluate_parser)
+    evaluate_parser.set_defaults(sample_size=5000)
 
     web_parser = commands.add_parser('web')
     web_parser.add_argument('--top-k', type=int, default=5)
@@ -52,17 +56,32 @@ def main() -> None:
         model_name=args.model,
         device=args.device,
     )
+    semantic_judge = build_semantic_judge(args.judge_model)
 
     if args.command == 'search':
-        for rank, result in enumerate(
-            engine.search(args.caption, top_k=args.top_k),
-            start=1,
-        ):
+        results = engine.search(args.caption, top_k=args.top_k)
+        if semantic_judge is not None:
+            try:
+                results = semantic_judge.judge(args.caption, results)
+            except Exception as error:
+                print(f'Semantic judge unavailable: {error}')
+        for rank, result in enumerate(results, start=1):
             file_name = result['file_name']
             score = float(result['score'])
-            print(f'{rank}. {file_name} score={score:.4f}')
+            if result.get('semantic_grade') is None:
+                print(f'{rank}. {file_name} similarity={score:.4f}')
+            else:
+                label = str(result['semantic_label'])
+                grade = int(result['semantic_grade'])
+                print(
+                    f'{rank}. {file_name} similarity={score:.4f} semantic={grade} {label}'
+                )
     elif args.command == 'evaluate':
-        metrics = engine.evaluate(args.output)
+        metrics = engine.evaluate(
+            args.output,
+            similarity_batch_size=args.similarity_batch_size,
+            semantic_judge=semantic_judge,
+        )
         print(json.dumps(metrics, indent=2))
         print(f'Outputs: {args.output}')
     elif args.command == 'web':
@@ -73,4 +92,5 @@ def main() -> None:
             default_top_k=args.top_k,
             host=args.host,
             port=args.port,
+            semantic_judge=semantic_judge,
         )
