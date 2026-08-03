@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import random
 import statistics
 from pathlib import Path
@@ -21,6 +22,35 @@ DEFAULT_ANNOTATIONS = Path('data/coco/annotations/captions_val2017.json')
 DEFAULT_IMAGES = Path('data/coco/images/val2017')
 DEFAULT_MODEL = 'openai/clip-vit-base-patch32'
 COLLECTION_NAME = 'images'
+
+
+def _load_dotenv() -> None:
+    env_path = Path.cwd() / '.env'
+    if not env_path.exists():
+        return
+
+    for raw_line in env_path.read_text(encoding='utf-8').splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith('#'):
+            continue
+        if line.startswith('export '):
+            line = line[len('export '):].strip()
+        if '=' not in line:
+            continue
+        key, value = line.split('=', 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+def _hugging_face_token() -> str | None:
+    _load_dotenv()
+    return (
+        os.environ.get('HF_TOKEN')
+        or os.environ.get('HF_ACCESS_TOKEN')
+        or os.environ.get('HUGGINGFACE_HUB_TOKEN')
+    )
 
 
 def load_coco_sample(
@@ -149,8 +179,9 @@ class ImageSearch:
         if device == 'auto':
             device = 'cuda' if torch.cuda.is_available() else 'cpu'
         self.device = torch.device(device)
-        self.processor = AutoProcessor.from_pretrained(model_name)
-        self.model = AutoModel.from_pretrained(model_name).to(self.device)
+        hf_token = _hugging_face_token()
+        self.processor = AutoProcessor.from_pretrained(model_name, token=hf_token)
+        self.model = AutoModel.from_pretrained(model_name, token=hf_token).to(self.device)
         self.model.eval()
 
         self.image_vectors = self._encode_images(
