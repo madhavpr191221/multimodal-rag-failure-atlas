@@ -11,3 +11,7 @@ wheels/
 
 # Local datasets and downloaded benchmark assets
 data/
+
+# Generated experiment artifacts
+artifacts/
+outputs/
