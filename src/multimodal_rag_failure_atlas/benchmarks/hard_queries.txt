@@ -1,0 +1,44 @@
+# category | difficulty | query | expected_failure
+control|easy|A dog running through grass|none
+control|easy|A man holding a tennis racket|none
+control|easy|A white sheep standing in a field|none
+
+attribute_swap|medium|A black dog jumping over a fence|wrong_attribute
+attribute_swap|medium|A red bus on a street|wrong_attribute
+attribute_swap|medium|A small plane on a runway|wrong_attribute
+attribute_swap|medium|A yellow motorcycle parked beside a building|wrong_attribute
+
+count_mismatch|medium|Two people riding bikes|wrong_count
+count_mismatch|medium|Three birds sitting on a wire|wrong_count
+count_mismatch|medium|A single person standing next to a car|wrong_count
+count_mismatch|medium|Two dogs playing in the grass|wrong_count
+
+relation_spatial|hard|A dog under a table|wrong_relation
+relation_spatial|hard|A person sitting next to a bicycle|wrong_relation
+relation_spatial|hard|A bottle on top of a book|wrong_relation
+relation_spatial|hard|A child standing behind a chair|wrong_relation
+
+background_trap|hard|A surfer on a beach at sunset|background_match_only
+background_trap|hard|A cow standing in a grassy field|background_match_only
+background_trap|hard|A person walking on a road in the rain|background_match_only
+background_trap|hard|A train passing through a city street|background_match_only
+
+partial_view|hard|A partially visible bicycle behind a fence|partial_evidence
+partial_view|hard|A person seen through a window|partial_evidence
+partial_view|hard|A small dog in the corner of the image|partial_evidence
+partial_view|hard|A cropped skateboard on the pavement|partial_evidence
+
+ambiguous|hard|A man with a bat|ambiguous_query
+ambiguous|hard|A person in a field|ambiguous_query
+ambiguous|hard|A child on a board|ambiguous_query
+ambiguous|hard|A woman with a stick|ambiguous_query
+
+rare_or_awkward|hard|A person wearing a helmet next to a horse|semantic_drift
+rare_or_awkward|hard|A woman balancing a tray on her head|semantic_drift
+rare_or_awkward|hard|A bird flying past a building facade|semantic_drift
+rare_or_awkward|hard|A skateboarder near a riverbank|semantic_drift
+
+negation_or_qualifier|hard|A dog that is not running|qualifier_mismatch
+negation_or_qualifier|hard|A person without a hat standing outside|qualifier_mismatch
+negation_or_qualifier|hard|A red car with no people nearby|qualifier_mismatch
+negation_or_qualifier|hard|A group of people not on a beach|qualifier_mismatch

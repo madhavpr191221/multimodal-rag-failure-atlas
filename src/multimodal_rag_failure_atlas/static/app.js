@@ -8,6 +8,9 @@ const status = document.querySelector('#status');
 const indexMeta = document.querySelector('#index-meta');
 const template = document.querySelector('#result-template');
 const judgeState = document.querySelector('#judge-state');
+const benchmarkStatus = document.querySelector('#benchmark-status');
+const benchmarkSummary = document.querySelector('#benchmark-summary');
+const benchmarkReportLink = document.querySelector('#benchmark-report-link');
 const samplePills = document.querySelectorAll('.pill[data-caption]');
 
 const summaryHigh = document.querySelector('#summary-high');
@@ -80,6 +83,48 @@ function updateSemanticSummary(summary) {
   summaryHighRate.textContent = formatPercent(summary.highly_relevant_rate);
   summaryMidRate.textContent = formatPercent(summary.semantically_close_rate);
   summaryLowRate.textContent = formatPercent(summary.irrelevant_rate);
+}
+
+function updateBenchmarkStatus(payload) {
+  if (!payload || !payload.available) {
+    benchmarkStatus.textContent = 'No benchmark report found yet. Run `mmra benchmark` first.';
+    benchmarkSummary.replaceChildren();
+    benchmarkReportLink.classList.add('disabled');
+    benchmarkReportLink.setAttribute('aria-disabled', 'true');
+    benchmarkReportLink.setAttribute('href', '#');
+    return;
+  }
+
+  benchmarkStatus.textContent = `Latest report in ${payload.output_directory}`;
+  benchmarkReportLink.classList.remove('disabled');
+  benchmarkReportLink.removeAttribute('aria-disabled');
+  benchmarkReportLink.href = payload.report_url || '/benchmark/report';
+
+  const summary = payload.summary || {};
+  const items = [
+    ['Queries', summary.query_count ?? 0],
+    ['Results', summary.result_count ?? 0],
+    ['Judged', summary.judged_result_count ?? 0],
+    ['High', summary.highly_relevant ?? 0],
+    ['Close', summary.semantically_close ?? 0],
+    ['Irrelevant', summary.irrelevant ?? 0],
+    ['Mean nDCG', summary.mean_semantic_ndcg_at_k === null || summary.mean_semantic_ndcg_at_k === undefined ? '—' : Number(summary.mean_semantic_ndcg_at_k).toFixed(3)],
+  ];
+
+  benchmarkSummary.replaceChildren();
+  for (const [label, value] of items) {
+    const item = document.createElement('div');
+    item.className = 'meta-item';
+
+    const caption = document.createElement('span');
+    caption.textContent = label;
+
+    const strong = document.createElement('strong');
+    strong.textContent = String(value);
+
+    item.append(caption, strong);
+    benchmarkSummary.append(item);
+  }
 }
 
 function createResultCard(result, index) {
@@ -193,6 +238,17 @@ async function loadConfig() {
   }
 
   updateSemanticSummary(null);
+
+  try {
+    const benchmarkResponse = await fetch('/api/benchmark/status');
+    if (benchmarkResponse.ok) {
+      updateBenchmarkStatus(await benchmarkResponse.json());
+    } else {
+      updateBenchmarkStatus(null);
+    }
+  } catch (error) {
+    updateBenchmarkStatus(null);
+  }
 }
 
 async function judgeResults(caption, topK) {

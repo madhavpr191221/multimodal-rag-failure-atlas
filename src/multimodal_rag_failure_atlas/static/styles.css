@@ -324,6 +324,37 @@ button svg {
   display: block;
 }
 
+.benchmark-status {
+  margin: 0 0 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.benchmark-summary {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.link-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 54px;
+  padding: 0 16px;
+  border-radius: 16px;
+  color: white;
+  background: linear-gradient(135deg, var(--ink), var(--accent-dark));
+  text-decoration: none;
+  font-weight: 700;
+  box-shadow: 0 12px 28px rgba(22, 32, 31, 0.16);
+}
+
+.link-button.disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
 .results-pane {
   padding-top: 2px;
 }

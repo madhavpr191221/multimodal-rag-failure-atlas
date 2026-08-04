@@ -71,3 +71,35 @@ def test_search_api_returns_retrieval_only_and_judge_api_returns_semantics(tmp_p
     assert judge_result['semantic_grade'] == 2
     assert judge_result['semantic_label'] == 'highly relevant'
     assert judge_result['semantic_reason'] == 'The image matches the caption well.'
+
+
+
+def test_benchmark_status_and_report_are_exposed(tmp_path, monkeypatch) -> None:
+    image_path = tmp_path / 'sample.jpg'
+    Image.new('RGB', (4, 4)).save(image_path)
+    outputs_directory = tmp_path / 'outputs' / 'phase2'
+    outputs_directory.mkdir(parents=True)
+    (outputs_directory / 'summary.json').write_text(
+        '{"query_count": 2, "result_count": 4, "judged_result_count": 4, "highly_relevant": 1, "semantically_close": 2, "irrelevant": 1, "mean_semantic_ndcg_at_k": 0.875}',
+        encoding='utf-8',
+    )
+    (outputs_directory / 'report.html').write_text('<html><body>benchmark</body></html>', encoding='utf-8')
+    images_directory = outputs_directory / 'images'
+    images_directory.mkdir()
+    (images_directory / 'sample.jpg').write_bytes(image_path.read_bytes())
+    monkeypatch.chdir(tmp_path)
+
+    client = TestClient(create_app(FakeImageSearch(image_path)))
+
+    status_response = client.get('/api/benchmark/status')
+    assert status_response.status_code == 200
+    status_payload = status_response.json()
+    assert status_payload['available'] is True
+    assert status_payload['summary']['query_count'] == 2
+
+    report_response = client.get('/benchmark/report')
+    assert report_response.status_code == 200
+    assert 'benchmark' in report_response.text
+
+    image_response = client.get('/benchmark/images/sample.jpg')
+    assert image_response.status_code == 200

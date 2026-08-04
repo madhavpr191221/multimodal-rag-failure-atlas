@@ -1,5 +1,6 @@
 ﻿from __future__ import annotations
 
+import json
 import webbrowser
 from pathlib import Path
 from threading import Timer
@@ -14,6 +15,10 @@ from multimodal_rag_failure_atlas.judge import SemanticJudge, semantic_ndcg, sum
 
 
 STATIC_DIRECTORY = Path(__file__).with_name('static')
+BENCHMARK_OUTPUT_DIRECTORY = Path('outputs/phase2')
+BENCHMARK_REPORT_PATH = BENCHMARK_OUTPUT_DIRECTORY / 'report.html'
+BENCHMARK_SUMMARY_PATH = BENCHMARK_OUTPUT_DIRECTORY / 'summary.json'
+BENCHMARK_IMAGE_DIRECTORY = BENCHMARK_OUTPUT_DIRECTORY / 'images'
 
 
 def _build_result_payload(
@@ -80,6 +85,22 @@ def _summarize_results(results: list[dict[str, object]]) -> dict[str, object] | 
     return summary
 
 
+def _load_benchmark_summary() -> dict[str, object] | None:
+    if not BENCHMARK_SUMMARY_PATH.exists():
+        return None
+    return json.loads(BENCHMARK_SUMMARY_PATH.read_text(encoding='utf-8'))
+
+
+def _benchmark_status_payload() -> dict[str, object]:
+    summary = _load_benchmark_summary()
+    return {
+        'available': BENCHMARK_REPORT_PATH.exists(),
+        'report_url': '/benchmark/report',
+        'summary': summary,
+        'output_directory': str(BENCHMARK_OUTPUT_DIRECTORY),
+    }
+
+
 def create_app(
     engine: ImageSearch,
     *,
@@ -143,6 +164,23 @@ def create_app(
                 'error': judge_error,
             },
         }
+
+    @app.get('/api/benchmark/status')
+    def benchmark_status() -> dict[str, object]:
+        return _benchmark_status_payload()
+
+    @app.get('/benchmark/report')
+    def benchmark_report() -> FileResponse:
+        if not BENCHMARK_REPORT_PATH.exists():
+            raise HTTPException(status_code=404, detail='Benchmark report not found')
+        return FileResponse(BENCHMARK_REPORT_PATH)
+
+    @app.get('/benchmark/images/{file_name}')
+    def benchmark_image(file_name: str) -> FileResponse:
+        path = BENCHMARK_IMAGE_DIRECTORY / file_name
+        if not path.exists():
+            raise HTTPException(status_code=404, detail='Benchmark image not found')
+        return FileResponse(path)
 
     @app.get('/images/{file_name}')
     def image(file_name: str) -> FileResponse:

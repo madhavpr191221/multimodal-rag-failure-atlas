@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
+from multimodal_rag_failure_atlas.benchmark_runner import run_hard_query_benchmark
 from multimodal_rag_failure_atlas.experiment import (
     DEFAULT_ANNOTATIONS,
     DEFAULT_IMAGES,
@@ -43,6 +44,14 @@ def build_parser() -> argparse.ArgumentParser:
     web_parser.add_argument('--host', default='127.0.0.1')
     web_parser.add_argument('--port', type=int, default=7860)
     _add_common_arguments(web_parser)
+
+    benchmark_parser = commands.add_parser('benchmark')
+    benchmark_parser.add_argument('--queries', type=Path, default=None)
+    benchmark_parser.add_argument('--output', type=Path, default=Path('outputs/phase2'))
+    benchmark_parser.add_argument('--top-k', type=int, default=5)
+    benchmark_parser.add_argument('--limit', type=int, default=None)
+    _add_common_arguments(benchmark_parser)
+
     return parser
 
 
@@ -94,3 +103,16 @@ def main() -> None:
             port=args.port,
             semantic_judge=semantic_judge,
         )
+    elif args.command == 'benchmark':
+        run = run_hard_query_benchmark(
+            engine,
+            queries_path=args.queries,
+            output_directory=args.output,
+            top_k=args.top_k,
+            limit=args.limit,
+            semantic_judge=semantic_judge,
+        )
+        print(json.dumps(run.summary, indent=2))
+        print(f'Report: {run.report_path}')
+        print(f'CSV: {run.results_path}')
+        print(f'JSON: {run.json_path}')
