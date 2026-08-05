@@ -244,6 +244,37 @@ LangChain and generator-provider libraries remain deferred until Phase 4.
 10. Evidence browser specification and validated browser.
 11. Phase 3 failure atlas report.
 
+### 11.1 Scaled index-evaluation contract
+
+The canonical scaled evaluation uses the frozen 5,000-image index suite and one
+versioned caption manifest containing nested query sets:
+
+\[
+Q_{50} \subset Q_{100} \subset Q_{1000}.
+\]
+
+Each query is one COCO caption attached to a distinct indexed image. The same
+caption embeddings and the same query order are used for Flat, IVF-Flat, PQ,
+OPQ, and IVF-PQ. Saved indexes are loaded rather than rebuilt during retrieval
+evaluation.
+
+The comparison table contains one row per index type and reports:
+
+- exact top-1 agreement and exact-neighbour recovery@5 against Flat;
+- source-image Top-1 Accuracy and source-image Hit@5;
+- semantic Precision@5 and highly-relevant Precision@5;
+- semantic Hit@5 and nDCG@5;
+- mean and p95 query latency;
+- index build time, storage, bytes per vector, and compression versus Flat;
+- 95% bootstrap confidence intervals for every query-dependent metric,
+  including mean and p95 latency.
+
+Bootstrap intervals resample complete query records with replacement so each
+resampled record retains its ranking, relevance judgments, and latency. Index
+type, serialized index size, bytes per vector, compression, and build time are
+fixed properties of the saved artifact and therefore do not receive query-level
+confidence intervals.
+
 ## 12. Validity and Ethics Risks
 
 | Risk | Mitigation |

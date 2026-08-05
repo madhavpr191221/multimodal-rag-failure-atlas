@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scaled FAISS retrieval evaluation</title>
+<style>
+:root{--paper:#f6f3ec;--card:#fff;--ink:#12201f;--muted:#66736f;--line:#ddd7cb;--accent:#a74129}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font-family:Inter,system-ui,sans-serif}
+main{width:min(1800px,calc(100% - 28px));margin:auto;padding:36px 0 64px}
+.eyebrow{color:var(--accent);text-transform:uppercase;letter-spacing:.12em;font-size:.78rem}
+h1{margin:.35rem 0 .6rem;font-size:clamp(2rem,4vw,3.6rem)}.intro{max-width:980px;color:var(--muted);line-height:1.6}
+.table-wrap{margin-top:28px;overflow:auto;border:1px solid var(--line);border-radius:18px;background:var(--card)}
+table{width:100%;min-width:1900px;border-collapse:collapse}th,td{padding:16px 14px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}
+th:first-child{text-align:left;position:sticky;left:0;background:var(--card)}thead th{color:var(--muted);font-size:.75rem;text-transform:uppercase;letter-spacing:.06em}
+td small{display:block;margin-top:5px;color:var(--muted);font-size:.7rem;white-space:nowrap}.missing{color:var(--muted)}.warning{color:var(--accent)}
+code{background:#ebe6db;padding:.15rem .35rem;border-radius:5px}
+.metric-guide{margin-top:28px;padding:26px;background:var(--card);border:1px solid var(--line);border-radius:18px}
+.metric-guide h2{margin:0 0 8px}.guide-intro,.ci-note{color:var(--muted);line-height:1.6}
+.metric-guide dl{display:grid;grid-template-columns:minmax(260px,340px) 1fr;gap:0;margin:22px 0}
+.metric-guide dt,.metric-guide dd{margin:0;padding:14px 0;border-top:1px solid var(--line);line-height:1.55}
+.metric-guide dt{font-weight:750;padding-right:24px}.metric-guide dd{color:var(--muted)}
+@media(max-width:760px){.metric-guide dl{grid-template-columns:1fr}.metric-guide dt{padding-bottom:4px}.metric-guide dd{padding-top:0;border-top:0}}
+</style></head>
+<body><main>
+<p class="eyebrow">Phase 3 / scaled retrieval evaluation</p>
+<h1>FAISS index performance on Q50</h1>
+<p class="intro">Manifest <code>coco-caption-queries-seed17-nested-v1</code>. Every index receives the same caption vectors in the same order. Exact-neighbour recovery compares each approximate index with exact Flat. Source-image Hit@k checks whether the COCO image attached to each caption appears in the retrieved top-k. Semantic metrics use cached pairwise multimodal judgments. Query metrics and latency include 95% bootstrap confidence intervals.</p>
+
+<div class="table-wrap"><table><thead><tr>
+<th>Index type</th><th>Exact-neighbour recovery@5</th><th>Exact top-1 agreement</th>
+<th>Source-image Hit@5</th><th>Source-image Top-1 Accuracy</th>
+<th>Relevant images (Precision@5)</th><th>Highly relevant images (Precision@5)</th>
+<th>Queries with relevant result (Hit@5)</th><th>Semantic ranking quality (nDCG@5)</th>
+<th>Mean query latency</th><th>P95 query latency</th><th>Index build time</th>
+<th>Index storage</th><th>Bytes per vector</th><th>Compression vs Flat</th>
+</tr></thead><tbody><tr>
+            <th>flat</th>
+            <td>100.0%<small>95% CI: 100.0% to 100.0%</small></td>
+            <td>100.0%<small>95% CI: 100.0% to 100.0%</small></td>
+            <td>64.0%<small>95% CI: 50.0% to 76.0%</small></td>
+            <td>40.0%<small>95% CI: 26.0% to 54.0%</small></td>
+            <td>88.4%<small>95% CI: 82.0% to 93.6%</small></td>
+            <td>47.6%<small>95% CI: 39.6% to 56.4%</small></td>
+            <td>100.0%<small>95% CI: 100.0% to 100.0%</small></td>
+            <td>0.935<small>95% CI: 0.905 to 0.960</small></td>
+            <td>4.694 ms<small>95% CI: 4.502 to 4.923 ms</small></td>
+            <td>6.205 ms<small>95% CI: 5.652 to 6.657 ms</small></td>
+            <td>0.016 s</td>
+            <td>9.77 MiB</td>
+            <td>2048.01</td>
+            <td>1.00x</td>
+            </tr><tr>
+            <th>ivf-flat</th>
+            <td>99.2%<small>95% CI: 98.0% to 100.0%</small></td>
+            <td>100.0%<small>95% CI: 100.0% to 100.0%</small></td>
+            <td>64.0%<small>95% CI: 50.0% to 76.0%</small></td>
+            <td>40.0%<small>95% CI: 28.0% to 54.0%</small></td>
+            <td>88.8%<small>95% CI: 83.6% to 93.6%</small></td>
+            <td>47.6%<small>95% CI: 38.8% to 55.2%</small></td>
+            <td>100.0%<small>95% CI: 100.0% to 100.0%</small></td>
+            <td>0.932<small>95% CI: 0.901 to 0.957</small></td>
+            <td>3.098 ms<small>95% CI: 2.909 to 3.319 ms</small></td>
+            <td>4.666 ms<small>95% CI: 3.630 to 5.541 ms</small></td>
+            <td>0.105 s</td>
+            <td>10.05 MiB</td>
+            <td>2108.66</td>
+            <td>0.97x</td>
+            </tr><tr>
+            <th>pq</th>
+            <td>30.0%<small>95% CI: 24.8% to 35.2%</small></td>
+            <td>22.0%<small>95% CI: 12.0% to 34.0%</small></td>
+            <td>32.0%<small>95% CI: 20.0% to 44.0%</small></td>
+            <td>12.0%<small>95% CI: 4.0% to 22.0%</small></td>
+            <td>82.8%<small>95% CI: 75.6% to 88.8%</small></td>
+            <td>29.6%<small>95% CI: 21.6% to 38.0%</small></td>
+            <td>98.0%<small>95% CI: 94.0% to 100.0%</small></td>
+            <td>0.868<small>95% CI: 0.813 to 0.909</small></td>
+            <td>4.287 ms<small>95% CI: 4.076 to 4.518 ms</small></td>
+            <td>5.914 ms<small>95% CI: 5.162 to 6.480 ms</small></td>
+            <td>3.410 s</td>
+            <td>0.24 MiB</td>
+            <td>50.23</td>
+            <td>40.77x</td>
+            </tr><tr>
+            <th>opq</th>
+            <td>41.2%<small>95% CI: 35.6% to 46.4%</small></td>
+            <td>18.0%<small>95% CI: 8.0% to 30.0%</small></td>
+            <td>40.0%<small>95% CI: 26.0% to 54.0%</small></td>
+            <td>16.0%<small>95% CI: 6.0% to 28.0%</small></td>
+            <td>85.6%<small>95% CI: 78.4% to 92.4%</small></td>
+            <td>32.0%<small>95% CI: 24.4% to 39.6%</small></td>
+            <td>100.0%<small>95% CI: 100.0% to 100.0%</small></td>
+            <td>0.885<small>95% CI: 0.842 to 0.923</small></td>
+            <td>4.398 ms<small>95% CI: 4.183 to 4.644 ms</small></td>
+            <td>5.983 ms<small>95% CI: 5.175 to 6.892 ms</small></td>
+            <td>28.134 s</td>
+            <td>1.24 MiB</td>
+            <td>259.96</td>
+            <td>7.88x</td>
+            </tr><tr>
+            <th>ivf-pq</th>
+            <td>38.4%<small>95% CI: 33.2% to 43.6%</small></td>
+            <td>16.0%<small>95% CI: 6.0% to 26.0%</small></td>
+            <td>36.0%<small>95% CI: 24.0% to 48.0%</small></td>
+            <td>8.0%<small>95% CI: 2.0% to 16.0%</small></td>
+            <td>88.0%<small>95% CI: 80.0% to 94.4%</small></td>
+            <td>33.2%<small>95% CI: 24.8% to 41.2%</small></td>
+            <td>96.0%<small>95% CI: 90.0% to 100.0%</small></td>
+            <td>0.861<small>95% CI: 0.800 to 0.913</small></td>
+            <td>3.039 ms<small>95% CI: 2.827 to 3.276 ms</small></td>
+            <td>4.996 ms<small>95% CI: 4.042 to 5.629 ms</small></td>
+            <td>4.111 s</td>
+            <td>0.53 MiB</td>
+            <td>110.88</td>
+            <td>18.47x</td>
+            </tr></tbody></table></div>
+<section class="metric-guide">
+<h2>How each number is measured</h2>
+<p class="guide-intro">Every percentage is first calculated for each caption query and then averaged across the Q50 query set.</p>
+<dl>
+<dt>Exact-neighbour recovery@5</dt>
+<dd>Flat search supplies the reference top 5. We count how many of those same images appear in another index's top 5, divide by 5, and average across queries. Higher means the compressed index preserves more of Flat's choices.</dd>
+<dt>Exact top-1 agreement</dt>
+<dd>The percentage of queries for which an index returns the same first image as Flat search.</dd>
+<dt>Source-image Hit@5</dt>
+<dd>Each COCO caption has one original paired image. This is the percentage of queries where that image appears anywhere in the retrieved top 5.</dd>
+<dt>Source-image Top-1 Accuracy</dt>
+<dd>The percentage of queries where the caption's original paired image is the very first retrieved image.</dd>
+<dt>Relevant images (Precision@5)</dt>
+<dd>The multimodal judge labels each retrieved image as highly relevant, semantically close, or irrelevant. We count highly relevant plus semantically close images, divide by 5, and average across queries.</dd>
+<dt>Highly relevant images (Precision@5)</dt>
+<dd>We count only images judged highly relevant, divide by 5, and average across queries.</dd>
+<dt>Queries with relevant result (Hit@5)</dt>
+<dd>The percentage of queries whose top 5 contains at least one image judged highly relevant or semantically close.</dd>
+<dt>Semantic ranking quality (nDCG@5)</dt>
+<dd>This checks whether the best judged images appear near the top. It compares the returned order with the best possible order of those same 5 images. A score of 1 is the best possible ordering; 0 means there was no relevant image.</dd>
+<dt>Mean query latency</dt>
+<dd>The average time, in milliseconds, for one saved index to return top-5 results after a warm-up search. Caption encoding and multimodal judging are not included.</dd>
+<dt>P95 query latency</dt>
+<dd>The time below which 95% of searches finished. Only the slowest 5% took longer.</dd>
+<dt>Index build time</dt>
+<dd>The recorded time to train the index when needed, add all 5,000 image vectors, and save the index. The five indexes were built in parallel, so these times include competition for the same CPU.</dd>
+<dt>Index storage</dt>
+<dd>The size of the saved FAISS index file on disk, shown in MiB.</dd>
+<dt>Bytes per vector</dt>
+<dd>The saved index size divided by 5,000 indexed image vectors. Lower means less storage per image.</dd>
+<dt>Compression vs Flat</dt>
+<dd>Flat's index size divided by this index's size. For example, 10x means the index is about ten times smaller than Flat. A value below 1x means it is larger than Flat.</dd>
+</dl>
+<p class="ci-note"><strong>95% CI:</strong> the displayed range comes from repeatedly resampling the 50 queries. It shows how much a query-dependent result may change if a different set of similar queries were selected.</p>
+</section>
+</main></body></html>

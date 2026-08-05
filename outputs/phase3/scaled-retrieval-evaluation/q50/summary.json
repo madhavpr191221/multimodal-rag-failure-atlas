@@ -1,0 +1,322 @@
+{
+  "flat": {
+    "index_family": "flat",
+    "backend": "cpu",
+    "query_count": 50,
+    "judged_result_count": 250,
+    "expected_result_count": 250,
+    "judgment_coverage": 1.0,
+    "semantic_precision_at_k": 0.884,
+    "highly_relevant_precision_at_k": 0.476,
+    "semantic_hit_at_k": 1.0,
+    "mean_semantic_ndcg_at_k": 0.9347899011233336,
+    "mean_query_latency_ms": 4.694258002564311,
+    "p95_query_latency_ms": 6.204650038853287,
+    "build_time_seconds": 0.016402199864387512,
+    "index_size_bytes": 10240045,
+    "bytes_per_vector": 2048.009,
+    "compression_ratio_vs_flat": 1.0,
+    "confidence_intervals_95": {
+      "semantic_precision_at_k": [
+        0.82,
+        0.9359999999999999
+      ],
+      "highly_relevant_precision_at_k": [
+        0.396,
+        0.564
+      ],
+      "semantic_hit_at_k": [
+        1.0,
+        1.0
+      ],
+      "mean_semantic_ndcg_at_k": [
+        0.9052498828424399,
+        0.9598492247245236
+      ],
+      "mean_query_latency_ms": [
+        4.502235353575088,
+        4.922780206892639
+      ],
+      "p95_query_latency_ms": [
+        5.651895015034824,
+        6.656754913274198
+      ],
+      "exact_neighbor_recovery_at_k": [
+        1.0,
+        1.0
+      ],
+      "exact_top1_agreement": [
+        1.0,
+        1.0
+      ],
+      "source_image_hit_at_k": [
+        0.5,
+        0.76
+      ],
+      "source_image_top1_accuracy": [
+        0.26,
+        0.54
+      ]
+    },
+    "exact_neighbor_recovery_at_k": 1.0,
+    "exact_top1_agreement": 1.0,
+    "source_image_hit_at_k": 0.64,
+    "source_image_top1_accuracy": 0.4
+  },
+  "ivf-flat": {
+    "index_family": "ivf-flat",
+    "backend": "cpu",
+    "query_count": 50,
+    "judged_result_count": 250,
+    "expected_result_count": 250,
+    "judgment_coverage": 1.0,
+    "semantic_precision_at_k": 0.888,
+    "highly_relevant_precision_at_k": 0.476,
+    "semantic_hit_at_k": 1.0,
+    "mean_semantic_ndcg_at_k": 0.9317967992340287,
+    "mean_query_latency_ms": 3.098279992118478,
+    "p95_query_latency_ms": 4.666179930791258,
+    "build_time_seconds": 0.1048002999741584,
+    "index_size_bytes": 10543307,
+    "bytes_per_vector": 2108.6614,
+    "compression_ratio_vs_flat": 0.9712365389720702,
+    "confidence_intervals_95": {
+      "semantic_precision_at_k": [
+        0.836,
+        0.9359999999999999
+      ],
+      "highly_relevant_precision_at_k": [
+        0.38799999999999996,
+        0.552
+      ],
+      "semantic_hit_at_k": [
+        1.0,
+        1.0
+      ],
+      "mean_semantic_ndcg_at_k": [
+        0.9013280567818092,
+        0.9571755679245141
+      ],
+      "mean_query_latency_ms": [
+        2.9086778417695314,
+        3.3186139478348196
+      ],
+      "p95_query_latency_ms": [
+        3.6300609289901318,
+        5.540685041341927
+      ],
+      "exact_neighbor_recovery_at_k": [
+        0.98,
+        1.0
+      ],
+      "exact_top1_agreement": [
+        1.0,
+        1.0
+      ],
+      "source_image_hit_at_k": [
+        0.5,
+        0.7604999999999995
+      ],
+      "source_image_top1_accuracy": [
+        0.28,
+        0.54
+      ]
+    },
+    "exact_neighbor_recovery_at_k": 0.992,
+    "exact_top1_agreement": 1.0,
+    "source_image_hit_at_k": 0.64,
+    "source_image_top1_accuracy": 0.4
+  },
+  "pq": {
+    "index_family": "pq",
+    "backend": "cpu",
+    "query_count": 50,
+    "judged_result_count": 250,
+    "expected_result_count": 250,
+    "judgment_coverage": 1.0,
+    "semantic_precision_at_k": 0.828,
+    "highly_relevant_precision_at_k": 0.296,
+    "semantic_hit_at_k": 0.98,
+    "mean_semantic_ndcg_at_k": 0.8678952940323406,
+    "mean_query_latency_ms": 4.287435999140143,
+    "p95_query_latency_ms": 5.913700070232153,
+    "build_time_seconds": 3.4104452000465244,
+    "index_size_bytes": 251158,
+    "bytes_per_vector": 50.2316,
+    "compression_ratio_vs_flat": 40.77132721235238,
+    "confidence_intervals_95": {
+      "semantic_precision_at_k": [
+        0.7559999999999999,
+        0.888
+      ],
+      "highly_relevant_precision_at_k": [
+        0.21599999999999997,
+        0.37999999999999995
+      ],
+      "semantic_hit_at_k": [
+        0.94,
+        1.0
+      ],
+      "mean_semantic_ndcg_at_k": [
+        0.8132501924323469,
+        0.9085802394370345
+      ],
+      "mean_query_latency_ms": [
+        4.075674990657717,
+        4.517918264493346
+      ],
+      "p95_query_latency_ms": [
+        5.162464216409717,
+        6.480170018039642
+      ],
+      "exact_neighbor_recovery_at_k": [
+        0.248,
+        0.352
+      ],
+      "exact_top1_agreement": [
+        0.12,
+        0.34
+      ],
+      "source_image_hit_at_k": [
+        0.2,
+        0.44
+      ],
+      "source_image_top1_accuracy": [
+        0.04,
+        0.22
+      ]
+    },
+    "exact_neighbor_recovery_at_k": 0.3,
+    "exact_top1_agreement": 0.22,
+    "source_image_hit_at_k": 0.32,
+    "source_image_top1_accuracy": 0.12
+  },
+  "opq": {
+    "index_family": "opq",
+    "backend": "cpu",
+    "query_count": 50,
+    "judged_result_count": 250,
+    "expected_result_count": 250,
+    "judgment_coverage": 1.0,
+    "semantic_precision_at_k": 0.856,
+    "highly_relevant_precision_at_k": 0.32,
+    "semantic_hit_at_k": 1.0,
+    "mean_semantic_ndcg_at_k": 0.8849518852444924,
+    "mean_query_latency_ms": 4.398002023808658,
+    "p95_query_latency_ms": 5.983230029232799,
+    "build_time_seconds": 28.134329500142485,
+    "index_size_bytes": 1299805,
+    "bytes_per_vector": 259.961,
+    "compression_ratio_vs_flat": 7.878139413219675,
+    "confidence_intervals_95": {
+      "semantic_precision_at_k": [
+        0.7839999999999999,
+        0.924
+      ],
+      "highly_relevant_precision_at_k": [
+        0.244,
+        0.396
+      ],
+      "semantic_hit_at_k": [
+        1.0,
+        1.0
+      ],
+      "mean_semantic_ndcg_at_k": [
+        0.841806217532862,
+        0.9225918823329059
+      ],
+      "mean_query_latency_ms": [
+        4.182775133172981,
+        4.643514133174904
+      ],
+      "p95_query_latency_ms": [
+        5.174730136059223,
+        6.892225088085976
+      ],
+      "exact_neighbor_recovery_at_k": [
+        0.35600000000000004,
+        0.4640000000000001
+      ],
+      "exact_top1_agreement": [
+        0.08,
+        0.3
+      ],
+      "source_image_hit_at_k": [
+        0.26,
+        0.54
+      ],
+      "source_image_top1_accuracy": [
+        0.06,
+        0.28
+      ]
+    },
+    "exact_neighbor_recovery_at_k": 0.412,
+    "exact_top1_agreement": 0.18,
+    "source_image_hit_at_k": 0.4,
+    "source_image_top1_accuracy": 0.16
+  },
+  "ivf-pq": {
+    "index_family": "ivf-pq",
+    "backend": "cpu",
+    "query_count": 50,
+    "judged_result_count": 250,
+    "expected_result_count": 250,
+    "judgment_coverage": 1.0,
+    "semantic_precision_at_k": 0.88,
+    "highly_relevant_precision_at_k": 0.332,
+    "semantic_hit_at_k": 0.96,
+    "mean_semantic_ndcg_at_k": 0.8606313903157329,
+    "mean_query_latency_ms": 3.0387619975954294,
+    "p95_query_latency_ms": 4.9957300536334515,
+    "build_time_seconds": 4.110591199947521,
+    "index_size_bytes": 554420,
+    "bytes_per_vector": 110.884,
+    "compression_ratio_vs_flat": 18.469833339345623,
+    "confidence_intervals_95": {
+      "semantic_precision_at_k": [
+        0.8,
+        0.944
+      ],
+      "highly_relevant_precision_at_k": [
+        0.248,
+        0.41200000000000003
+      ],
+      "semantic_hit_at_k": [
+        0.9,
+        1.0
+      ],
+      "mean_semantic_ndcg_at_k": [
+        0.7998884922340453,
+        0.912635650015272
+      ],
+      "mean_query_latency_ms": [
+        2.826535674976185,
+        3.2757716889027506
+      ],
+      "p95_query_latency_ms": [
+        4.042130974412427,
+        5.628575047012416
+      ],
+      "exact_neighbor_recovery_at_k": [
+        0.33199999999999996,
+        0.43599999999999994
+      ],
+      "exact_top1_agreement": [
+        0.06,
+        0.26
+      ],
+      "source_image_hit_at_k": [
+        0.24,
+        0.48
+      ],
+      "source_image_top1_accuracy": [
+        0.02,
+        0.16
+      ]
+    },
+    "exact_neighbor_recovery_at_k": 0.384,
+    "exact_top1_agreement": 0.16,
+    "source_image_hit_at_k": 0.36,
+    "source_image_top1_accuracy": 0.08
+  }
+}

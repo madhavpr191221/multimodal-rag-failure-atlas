@@ -19,6 +19,16 @@ from multimodal_rag_failure_atlas.index_benchmark import (
 )
 from multimodal_rag_failure_atlas.judge import build_semantic_judge
 from multimodal_rag_failure_atlas.judge_audit import run_judge_audit
+from multimodal_rag_failure_atlas.query_manifest import (
+    DEFAULT_INDEX_ITEMS,
+    DEFAULT_QUERY_MANIFEST,
+    build_nested_caption_manifest,
+)
+from multimodal_rag_failure_atlas.scaled_evaluation import (
+    DEFAULT_BUILD_SUMMARY,
+    DEFAULT_OUTPUT_ROOT,
+    run_scaled_evaluation,
+)
 
 
 def _add_common_arguments(parser: argparse.ArgumentParser) -> None:
@@ -133,11 +143,102 @@ def build_parser() -> argparse.ArgumentParser:
     )
     judge_audit_parser.add_argument('--limit', type=int, default=25)
     judge_audit_parser.add_argument('--judge-model', default=None)
+
+    query_manifest_parser = commands.add_parser('build-query-manifest')
+    query_manifest_parser.add_argument(
+        '--annotations',
+        type=Path,
+        default=DEFAULT_ANNOTATIONS,
+    )
+    query_manifest_parser.add_argument(
+        '--index-items',
+        type=Path,
+        default=DEFAULT_INDEX_ITEMS,
+    )
+    query_manifest_parser.add_argument(
+        '--output',
+        type=Path,
+        default=DEFAULT_QUERY_MANIFEST,
+    )
+    query_manifest_parser.add_argument('--seed', type=int, default=17)
+
+    scaled_parser = commands.add_parser('scaled-evaluate')
+    scaled_parser.add_argument(
+        '--query-manifest',
+        type=Path,
+        default=DEFAULT_QUERY_MANIFEST,
+    )
+    scaled_parser.add_argument(
+        '--query-set',
+        choices=('q50', 'q100', 'q1000'),
+        default='q50',
+    )
+    scaled_parser.add_argument(
+        '--build-summary',
+        type=Path,
+        default=DEFAULT_BUILD_SUMMARY,
+    )
+    scaled_parser.add_argument(
+        '--output',
+        type=Path,
+        default=DEFAULT_OUTPUT_ROOT,
+    )
+    scaled_parser.add_argument('--top-k', type=int, default=5)
+    scaled_parser.add_argument('--bootstrap-resamples', type=int, default=1000)
+    scaled_parser.add_argument('--seed', type=int, default=17)
+    scaled_parser.add_argument('--judge-concurrency', type=int, default=10)
+    scaled_parser.add_argument('--judge-model', default=None)
+    scaled_parser.add_argument('--skip-judge', action='store_true')
+    scaled_parser.add_argument('--model', default=DEFAULT_MODEL)
+    scaled_parser.add_argument('--device', default='auto')
     return parser
 
 
 def main() -> None:
     args = build_parser().parse_args()
+
+    if args.command == 'build-query-manifest':
+        manifest = build_nested_caption_manifest(
+            annotations_path=args.annotations,
+            index_items_path=args.index_items,
+            output_path=args.output,
+            seed=args.seed,
+        )
+        counts = {
+            name: details['count']
+            for name, details in manifest['query_sets'].items()
+        }
+        print(
+            json.dumps(
+                {'output': str(args.output), 'query_sets': counts},
+                indent=2,
+            )
+        )
+        return
+
+    if args.command == 'scaled-evaluate':
+        scaled_judge = (
+            None if args.skip_judge else build_semantic_judge(args.judge_model)
+        )
+        run = run_scaled_evaluation(
+            query_manifest_path=args.query_manifest,
+            query_set=args.query_set,
+            build_summary_path=args.build_summary,
+            output_root=args.output,
+            top_k=args.top_k,
+            bootstrap_resamples=args.bootstrap_resamples,
+            bootstrap_seed=args.seed,
+            judge_concurrency=args.judge_concurrency,
+            semantic_judge=scaled_judge,
+            model_name=args.model,
+            device=args.device,
+        )
+        print(json.dumps(run.summary, indent=2))
+        print(f'Report: {run.report_path}')
+        print(f'Results: {run.results_path}')
+        print(f'Judgment cache: {run.cache_path}')
+        return
+
     semantic_judge = build_semantic_judge(args.judge_model)
 
     if args.command == 'judge-audit':
