@@ -160,6 +160,10 @@ def test_phase2a_bundle_builds_and_records_gpu_backend(tmp_path) -> None:
     items = pd.read_parquet(bundle.items_path)
     assert list(items['file_name']) == ['one.jpg', 'two.jpg']
     assert bundle.index_path.read_text(encoding='utf-8') == 'flat-ip-2'
+    assert bundle.metrics['training_time_seconds'] >= 0
+    assert bundle.metrics['add_time_seconds'] >= 0
+    assert bundle.metrics['serialization_time_seconds'] >= 0
+    assert bundle.metrics['total_build_time_seconds'] >= 0
 
 
 def test_phase2a_bundle_falls_back_to_cpu_when_gpu_missing(tmp_path) -> None:
@@ -200,6 +204,7 @@ def test_phase2a_index_suite_builds_multiple_families(tmp_path) -> None:
         specs,
         faiss_module=FakeFaissModule(gpu_count=0),
         git_commit='abc123',
+        max_workers=2,
     )
 
     assert [bundle.spec.index_family for bundle in bundles] == ['flat', 'pq']

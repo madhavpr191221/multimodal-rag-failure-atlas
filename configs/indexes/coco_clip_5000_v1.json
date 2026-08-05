@@ -1,0 +1,38 @@
+{
+  "config_id": "coco-clip-5000-index-suite-v1",
+  "status": "frozen",
+  "dataset": {
+    "name": "coco",
+    "split": "val2017",
+    "training_vectors": 5000,
+    "indexed_vectors": 5000
+  },
+  "embedding": {
+    "model": "openai/clip-vit-base-patch32",
+    "dimension": 512,
+    "normalization": "l2",
+    "similarity": "inner_product"
+  },
+  "seed": 17,
+  "backend_preference": "auto",
+  "index_families": [
+    "flat",
+    "ivf-flat",
+    "pq",
+    "opq",
+    "ivf-pq"
+  ],
+  "ivf": {
+    "nlist": 128,
+    "nprobe": 32
+  },
+  "pq": {
+    "m": 32,
+    "nbits": 6,
+    "centroids_per_subquantizer": 64,
+    "code_bytes_per_vector": 24
+  },
+  "opq": {
+    "output_dimension": 512
+  }
+}

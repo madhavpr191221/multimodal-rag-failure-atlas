@@ -1,3 +1,5 @@
+import asyncio
+
 from PIL import Image
 
 from multimodal_rag_failure_atlas.judge import (
@@ -16,6 +18,20 @@ class FakeResponses:
         self.kwargs = kwargs
         return type('Response', (), {'output_text': self.output_text})()
 
+class FakeAsyncResponses:
+    def __init__(self, output_text):
+        self.output_text = output_text
+        self.kwargs = None
+
+    async def create(self, **kwargs):
+        self.kwargs = kwargs
+        return type('Response', (), {'output_text': self.output_text})()
+
+
+class FakeAsyncClient:
+    def __init__(self, output_text):
+        self.responses = FakeAsyncResponses(output_text)
+
 
 class FakeClient:
     def __init__(self, output_text):
@@ -26,7 +42,7 @@ def test_openai_semantic_judge_merges_judgments(tmp_path) -> None:
     image_path = tmp_path / 'sample.jpg'
     Image.new('RGB', (4, 4)).save(image_path)
     client = FakeClient(
-        '{"judgments":[{"rank":1,"relevance_grade":2,"label":"highly relevant","reason":"Matches the caption."}]}'
+        '{"judgments":[{"rank":1,"relevance_grade":2,"label":"model-generated label","reason":"Matches the caption."}]}'
     )
     judge = OpenAISemanticJudge(model='test-model', client=client)
     results = [
@@ -76,3 +92,64 @@ def test_build_semantic_judge_defaults_model_from_dotenv_api_key_only(tmp_path, 
 
     assert judge is not None
     assert judge.model == 'gpt-5.5'
+
+def test_openai_semantic_judge_accepts_bare_single_judgment(tmp_path) -> None:
+    image_path = tmp_path / 'sample.jpg'
+    Image.new('RGB', (4, 4)).save(image_path)
+    client = FakeClient(
+        '{"rank":1,"relevance_grade":1,"label":"related","reason":"Partially matches."}'
+    )
+    judge = OpenAISemanticJudge(model='test-model', client=client)
+
+    judged = judge.judge(
+        'a dog',
+        [
+            {
+                'rank': 1,
+                'image_id': 1,
+                'file_name': 'sample.jpg',
+                'path': str(image_path),
+                'score': 0.75,
+                'captions': [],
+            }
+        ],
+    )
+
+    assert judged[0]['semantic_grade'] == 1
+    assert judged[0]['semantic_label'] == 'semantically close'
+
+def test_openai_semantic_judge_async_judges_one_image(tmp_path) -> None:
+    image_path = tmp_path / 'sample.jpg'
+    Image.new('RGB', (4, 4)).save(image_path)
+    async_client = FakeAsyncClient(
+        '{"judgments":[{"rank":1,"relevance_grade":2,"label":"relevant","reason":"Matches."}]}'
+    )
+    judge = OpenAISemanticJudge(
+        model='test-model',
+        client=FakeClient(''),
+        async_client=async_client,
+    )
+
+    judged = asyncio.run(
+        judge.judge_async(
+            'a dog',
+            [
+                {
+                    'rank': 5,
+                    'image_id': 1,
+                    'file_name': 'sample.jpg',
+                    'path': str(image_path),
+                    'score': 0.75,
+                    'captions': [],
+                }
+            ],
+        )
+    )
+
+    assert judged[0]['semantic_grade'] == 2
+    content = async_client.responses.kwargs['input'][0]['content']
+    assert sum(item['type'] == 'input_image' for item in content) == 1
+    assert any(
+        item['type'] == 'input_text' and 'Query caption: a dog' in item['text']
+        for item in content
+    )

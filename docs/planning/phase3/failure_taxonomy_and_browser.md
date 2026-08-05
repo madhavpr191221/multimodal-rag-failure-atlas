@@ -1,4 +1,4 @@
-# Phase 3 — Failure Taxonomy and Evidence Browser
+# Phase 3  -  Failure Taxonomy and Evidence Browser
 
 ## 1. Phase Summary
 
@@ -26,16 +26,16 @@ Determine whether trained annotators can apply the taxonomy consistently and whe
 
 ## 3. Research Questions
 
-1. Which failure categories are mutually distinguishable in practice?
-2. Which examples require multiple contributing labels?
-3. How often are apparent model failures actually annotation failures?
-4. How reliable are labels across annotators?
-5. Which categories correlate with margin, hubness, perturbation, or ANN disagreement?
-6. Can high-confidence failures be prioritized automatically?
-7. Does viewing exact and ANN rankings change the assigned diagnosis?
-8. Which visual evidence is necessary for an auditor to justify a label?
-9. How should ambiguous or genuinely multi-relevant queries be represented?
-10. Which failure categories recur across clean, perturbed, and approximate retrieval?
+1. Which failure categories are mutually distinguishable in practice - 
+2. Which examples require multiple contributing labels - 
+3. How often are apparent model failures actually annotation failures - 
+4. How reliable are labels across annotators - 
+5. Which categories correlate with margin, hubness, perturbation, or ANN disagreement - 
+6. Can high-confidence failures be prioritized automatically - 
+7. Does viewing exact and ANN rankings change the assigned diagnosis - 
+8. Which visual evidence is necessary for an auditor to justify a label - 
+9. How should ambiguous or genuinely multi-relevant queries be represented - 
+10. Which failure categories recur across clean, perturbed, and approximate retrieval - 
 
 ## 4. Taxonomy Design Principles
 
@@ -194,7 +194,24 @@ The browser must support:
 
 The browser should favor auditability over visual novelty. It must never recompute hidden metrics differently from the report pipeline.
 
-### 10.1 Planned library set
+### 10.1 Image-query retrieval and judgment view
+
+After the index-comparison table is stable, add an exploratory UI that allows a user to:
+
+1. upload a query image;
+2. encode it once with the same CLIP image encoder used for the corpus;
+3. choose one or all saved index families;
+4. choose `top_k`;
+5. retrieve the top-k images from every selected index;
+6. display scores, ranks, metadata, and source captions;
+7. judge each unique query-image/result-image pair individually with the multimodal judge;
+8. reuse one cached judgment when the same result appears in multiple indexes.
+
+The judge must receive the uploaded query image and exactly one retrieved image per request. It returns grade 0, 1, or 2 plus a short reason. Dataset captions may be displayed as evidence but must not be supplied as a substitute for either image.
+
+This UI is an inspection tool. Uploaded ad hoc queries must not be mixed into the canonical benchmark table unless they are added to a versioned query manifest and evaluated under the same fixed protocol.
+
+### 10.2 Planned library set
 
 The authoritative dependency register is the [library master list](../library_master_list.md).
 
@@ -261,53 +278,57 @@ LangChain and generator-provider libraries remain deferred until Phase 4.
 
 ## 14. Acceptance Criteria
 
-### AC1 — Operational definitions
+### AC1  -  Operational definitions
 
 Every taxonomy category has inclusion rules, exclusion rules, and at least one boundary example.
 
-### AC2 — Primary and contributing causes
+### AC2  -  Primary and contributing causes
 
 The annotation format distinguishes one primary diagnosis from optional contributing labels.
 
-### AC3 — Uncertainty support
+### AC3  -  Uncertainty support
 
 Annotators can select unknown, ambiguous, annotation-error, and insufficient-evidence outcomes.
 
-### AC4 — Pilot completion
+### AC4  -  Pilot completion
 
 A pilot batch is independently labeled, disagreements are reviewed, and taxonomy changes are recorded before the main batch.
 
-### AC5 — Reliability reporting
+### AC5  -  Reliability reporting
 
 Agreement is reported at leaf-category and parent-family levels with support counts and an appropriate chance-corrected statistic.
 
-### AC6 — Adjudication provenance
+### AC6  -  Adjudication provenance
 
 Raw labels, adjudicated labels, rationales, annotators, and taxonomy versions remain recoverable.
 
-### AC7 — Stratified sampling
+### AC7  -  Stratified sampling
 
 The audit set includes the required success, failure, perturbation, compositional, hubness, and ANN strata.
 
-### AC8 — Evidence completeness
+### AC8  -  Evidence completeness
 
 Every browser case exposes enough provenance to recover the source run and ranked results.
 
-### AC9 — Browser consistency
+### AC9  -  Browser consistency
 
 Metrics and labels displayed in the browser match persisted analysis artifacts and are not independently redefined.
 
-### AC10 — Filter and export
+### AC10  -  Filter and export
 
 Users can filter by core strata and export stable case identifiers for external review.
 
-### AC11 — No cherry-pick claims
+### AC11  -  No cherry-pick claims
 
 Any prevalence claim accounts for the sample design; oversampled categories are not presented as population frequencies.
 
-### AC12 — Scope compliance
+### AC12  -  Scope compliance
 
 The browser remains an analysis instrument and does not introduce generation, agents, or unrelated product features.
+
+### AC13  -  Image-query inspection
+
+A user can upload an image, retrieve configurable top-k results from selected saved indexes, and obtain cached pairwise multimodal judgments without changing canonical benchmark metrics.
 
 ## 15. Work Breakdown
 

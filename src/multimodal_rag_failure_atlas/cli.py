@@ -12,8 +12,13 @@ from multimodal_rag_failure_atlas.experiment import (
     DEFAULT_MODEL,
     ImageSearch,
 )
-from multimodal_rag_failure_atlas.index_benchmark import run_index_benchmark
+from multimodal_rag_failure_atlas.index_build import run_frozen_index_build
+from multimodal_rag_failure_atlas.index_benchmark import (
+    DEFAULT_FROZEN_INDEX_CONFIG,
+    run_index_benchmark,
+)
 from multimodal_rag_failure_atlas.judge import build_semantic_judge
+from multimodal_rag_failure_atlas.judge_audit import run_judge_audit
 
 
 def _add_common_arguments(parser: argparse.ArgumentParser) -> None:
@@ -91,19 +96,63 @@ def build_parser() -> argparse.ArgumentParser:
     index_benchmark_parser.add_argument('--top-k', type=int, default=5)
     index_benchmark_parser.add_argument('--limit', type=int, default=15)
     index_benchmark_parser.add_argument('--judge-batch-size', type=int, default=10)
-    index_benchmark_parser.add_argument('--backend', choices=('auto', 'cpu', 'gpu'), default='auto')
-    index_benchmark_parser.add_argument('--nlist', type=int, default=128)
-    index_benchmark_parser.add_argument('--nprobe', type=int, default=32)
-    index_benchmark_parser.add_argument('--m', type=int, default=32)
-    index_benchmark_parser.add_argument('--nbits', type=int, default=6)
+    index_benchmark_parser.add_argument('--judge-concurrency', type=int, default=5)
+    index_benchmark_parser.add_argument(
+        '--index-config',
+        type=Path,
+        default=DEFAULT_FROZEN_INDEX_CONFIG,
+    )
     _add_common_arguments(index_benchmark_parser)
-    index_benchmark_parser.set_defaults(sample_size=0)
+    index_benchmark_parser.set_defaults(sample_size=5000)
 
+    build_indexes_parser = commands.add_parser('build-indexes')
+    build_indexes_parser.add_argument(
+        '--output',
+        type=Path,
+        default=Path('outputs/phase2/index-build-v1'),
+    )
+    build_indexes_parser.add_argument(
+        '--index-config',
+        type=Path,
+        default=DEFAULT_FROZEN_INDEX_CONFIG,
+    )
+    build_indexes_parser.add_argument('--parallel-workers', type=int, default=5)
+    _add_common_arguments(build_indexes_parser)
+    build_indexes_parser.set_defaults(sample_size=5000)
+
+    judge_audit_parser = commands.add_parser('judge-audit')
+    judge_audit_parser.add_argument(
+        '--benchmark',
+        type=Path,
+        default=Path('outputs/phase2/index-comparison/results.json'),
+    )
+    judge_audit_parser.add_argument(
+        '--output',
+        type=Path,
+        default=Path('outputs/phase3/judge-audit'),
+    )
+    judge_audit_parser.add_argument('--limit', type=int, default=25)
+    judge_audit_parser.add_argument('--judge-model', default=None)
     return parser
 
 
 def main() -> None:
     args = build_parser().parse_args()
+    semantic_judge = build_semantic_judge(args.judge_model)
+
+    if args.command == 'judge-audit':
+        if semantic_judge is None:
+            raise RuntimeError('OPENAI_API_KEY is required for judge-audit')
+        run = run_judge_audit(
+            benchmark_path=args.benchmark,
+            output_directory=args.output,
+            semantic_judge=semantic_judge,
+            limit=args.limit,
+        )
+        print(json.dumps(run.summary, indent=2))
+        print(f'Report: {run.report_path}')
+        print(f'CSV: {run.csv_path}')
+        return
     engine = ImageSearch(
         annotations_path=args.annotations,
         images_directory=args.images,
@@ -112,7 +161,6 @@ def main() -> None:
         model_name=args.model,
         device=args.device,
     )
-    semantic_judge = build_semantic_judge(args.judge_model)
 
     if args.command == 'search':
         results = engine.search(args.caption, top_k=args.top_k)
@@ -163,6 +211,16 @@ def main() -> None:
         print(f'Report: {run.report_path}')
         print(f'CSV: {run.results_path}')
         print(f'JSON: {run.json_path}')
+    elif args.command == 'build-indexes':
+        run = run_frozen_index_build(
+            engine,
+            config_path=args.index_config,
+            output_directory=args.output,
+            parallel_workers=args.parallel_workers,
+        )
+        print(json.dumps(run.summary, indent=2))
+        print(f'Report: {run.report_path}')
+        print(f'Summary: {run.summary_path}')
     elif args.command == 'index-benchmark':
         run = run_index_benchmark(
             engine,
@@ -172,11 +230,8 @@ def main() -> None:
             limit=args.limit,
             semantic_judge=semantic_judge,
             judge_batch_size=args.judge_batch_size,
-            backend=args.backend,
-            nlist=args.nlist,
-            nprobe=args.nprobe,
-            m=args.m,
-            nbits=args.nbits,
+            judge_concurrency=args.judge_concurrency,
+            index_config_path=args.index_config,
         )
         print(json.dumps(run.summary, indent=2))
         print(f'Report: {run.report_path}')

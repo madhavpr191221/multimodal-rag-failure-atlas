@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FAISS index construction benchmark</title>
+  <style>
+    :root { --paper:#f5f2eb; --card:#fff; --ink:#17201f; --muted:#65716d; --line:#ddd8cf; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--paper); color:var(--ink); font-family:system-ui,sans-serif; }
+    main { width:min(1500px,calc(100% - 32px)); margin:auto; padding:36px 0 72px; }
+    .intro { max-width:900px; }
+    .intro p { color:var(--muted); line-height:1.5; }
+    .facts { display:flex; flex-wrap:wrap; gap:12px; margin:24px 0; }
+    .fact { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 18px; }
+    .fact strong { display:block; font-size:1.3rem; }
+    .fact span { color:var(--muted); font-size:.78rem; text-transform:uppercase; }
+    .table-wrap { overflow:auto; background:var(--card); border:1px solid var(--line); border-radius:18px; }
+    table { width:100%; min-width:1250px; border-collapse:collapse; }
+    th,td { padding:14px; text-align:right; border-bottom:1px solid var(--line); }
+    th:first-child { text-align:left; }
+    thead th { color:var(--muted); font-size:.75rem; text-transform:uppercase; letter-spacing:.05em; }
+  </style>
+</head>
+<body>
+<main>
+  <section class="intro">
+    <p>Phase 2 · frozen index generation</p>
+    <h1>FAISS index construction benchmark</h1>
+    <p>All index families use the same 5,000 normalized CLIP embeddings. Builds run concurrently on CPU; per-index times therefore include resource contention.</p>
+  </section>
+  <section class="facts">
+    <div class="fact"><strong>5,000</strong><span>Indexed vectors</span></div>
+    <div class="fact"><strong>5,000</strong><span>Training vectors</span></div>
+    <div class="fact"><strong>5</strong><span>Requested workers</span></div>
+    <div class="fact"><strong>34.683s</strong><span>Suite wall time</span></div>
+  </section>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Index type</th><th>Backend</th><th>Training time (s)</th><th>Add 5,000 vectors (s)</th><th>Serialization time (s)</th><th>Concurrent build time (s)</th><th>Add throughput (vectors/s)</th><th>Index storage (MiB)</th><th>Bytes/vector</th><th>Compression vs Flat</th></tr></thead>
+      <tbody>
+            <tr>
+              <th>flat</th>
+              <td>cpu</td>
+              <td>0.0000</td>
+              <td>0.0047</td>
+              <td>0.0103</td>
+              <td>0.0164</td>
+              <td>1,069,358.6</td>
+              <td>9.766</td>
+              <td>2048.01</td>
+              <td>1.00x</td>
+            </tr>
+            
+            <tr>
+              <th>ivf-flat</th>
+              <td>cpu</td>
+              <td>0.0771</td>
+              <td>0.0109</td>
+              <td>0.0100</td>
+              <td>0.1048</td>
+              <td>456,771.2</td>
+              <td>10.055</td>
+              <td>2108.66</td>
+              <td>0.97x</td>
+            </tr>
+            
+            <tr>
+              <th>pq</th>
+              <td>cpu</td>
+              <td>2.4201</td>
+              <td>0.9836</td>
+              <td>0.0024</td>
+              <td>3.4104</td>
+              <td>5,083.4</td>
+              <td>0.240</td>
+              <td>50.23</td>
+              <td>40.77x</td>
+            </tr>
+            
+            <tr>
+              <th>opq</th>
+              <td>cpu</td>
+              <td>28.1015</td>
+              <td>0.0244</td>
+              <td>0.0035</td>
+              <td>28.1343</td>
+              <td>205,161.0</td>
+              <td>1.240</td>
+              <td>259.96</td>
+              <td>7.88x</td>
+            </tr>
+            
+            <tr>
+              <th>ivf-pq</th>
+              <td>cpu</td>
+              <td>4.0772</td>
+              <td>0.0256</td>
+              <td>0.0017</td>
+              <td>4.1106</td>
+              <td>195,663.3</td>
+              <td>0.529</td>
+              <td>110.88</td>
+              <td>18.47x</td>
+            </tr>
+            </tbody>
+    </table>
+  </div>
+</main>
+</body>
+</html>

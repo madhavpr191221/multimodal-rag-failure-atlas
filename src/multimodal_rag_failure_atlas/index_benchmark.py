@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
 import shutil
 import statistics
@@ -20,7 +22,28 @@ from multimodal_rag_failure_atlas.indexing.faiss_bundles import (
 from multimodal_rag_failure_atlas.judge import SemanticJudge, semantic_ndcg
 
 DEFAULT_INDEX_FAMILIES = ('flat', 'ivf-flat', 'pq', 'opq', 'ivf-pq')
+DEFAULT_FROZEN_INDEX_CONFIG = Path('configs/indexes/coco_clip_5000_v1.json')
 
+
+def load_frozen_index_config(path: str | Path) -> dict[str, object]:
+    path = Path(path)
+    raw = path.read_bytes()
+    payload = json.loads(raw.decode('utf-8'))
+    if payload.get('status') != 'frozen':
+        raise ValueError('index configuration must have status=frozen')
+    families = tuple(payload.get('index_families', ()))
+    if families != DEFAULT_INDEX_FAMILIES:
+        raise ValueError('frozen index families or ordering do not match the benchmark')
+    pq = payload['pq']
+    expected_centroids = 1 << int(pq['nbits'])
+    if int(pq['centroids_per_subquantizer']) != expected_centroids:
+        raise ValueError('PQ centroid count must equal 2**nbits')
+    expected_code_bytes = (int(pq['m']) * int(pq['nbits']) + 7) // 8
+    if int(pq['code_bytes_per_vector']) != expected_code_bytes:
+        raise ValueError('PQ code bytes must equal ceil(m * nbits / 8)')
+    payload['sha256'] = hashlib.sha256(raw).hexdigest()
+    payload['path'] = str(path)
+    return payload
 
 @dataclass(frozen=True, slots=True)
 class IndexBenchmarkRun:
@@ -82,13 +105,77 @@ def _judge_unique_results(
             result['semantic_reason'] = judgment.get('semantic_reason')
     return errors
 
+async def _judge_runs_async(
+    runs: list[dict[str, object]],
+    semantic_judge: object,
+    *,
+    max_concurrency: int,
+) -> list[str]:
+    judge_async = getattr(semantic_judge, 'judge_async', None)
+    if not callable(judge_async):
+        raise TypeError('semantic judge does not provide judge_async')
 
-def _summarize_family(
-    family: str,
+    candidates: dict[tuple[str, int], dict[str, object]] = {}
+    references: dict[tuple[str, int], list[dict[str, object]]] = {}
+    query_texts: dict[str, str] = {}
+    for run in runs:
+        query = run['query']
+        query_id = str(query['id'])
+        query_texts[query_id] = str(query['query'])
+        for result in run['results']:
+            key = (query_id, int(result['image_id']))
+            candidates.setdefault(key, result)
+            references.setdefault(key, []).append(result)
+
+    semaphore = asyncio.Semaphore(max_concurrency)
+
+    async def judge_one(
+        key: tuple[str, int],
+        result: dict[str, object],
+    ) -> tuple[tuple[str, int], dict[str, object] | None, str | None]:
+        async with semaphore:
+            try:
+                judged = await judge_async(
+                    query_texts[key[0]],
+                    [{**result, 'rank': 1}],
+                )
+            except Exception as error:  # pragma: no cover - external API
+                return key, None, str(error)
+        if len(judged) != 1:
+            return key, None, 'async judge returned the wrong number of results'
+        return key, judged[0], None
+
+    tasks = [judge_one(key, result) for key, result in candidates.items()]
+    errors: list[str] = []
+    total = len(tasks)
+    print(
+        f'Judging {total} unique query-image pairs '
+        f'with concurrency={max_concurrency}',
+        flush=True,
+    )
+    completed = 0
+    for task in asyncio.as_completed(tasks):
+        key, judgment, error = await task
+        completed += 1
+        if error is not None:
+            errors.append(f'{key[0]}/{key[1]}: {error}')
+        elif judgment is not None:
+            for result in references[key]:
+                result['semantic_grade'] = judgment.get('semantic_grade')
+                result['semantic_label'] = judgment.get('semantic_label')
+                result['semantic_reason'] = judgment.get('semantic_reason')
+        if completed == total or completed % 10 == 0:
+            print(f'  judged {completed}/{total}', flush=True)
+    return errors
+
+
+def _summarize_family(    family: str,
     query_runs: list[dict[str, object]],
     *,
     flat_runs_by_query: dict[str, dict[str, object]],
     index_size_bytes: int,
+    flat_index_size_bytes: int,
+    image_count: int,
     build_time_seconds: float,
     backend: str,
 ) -> dict[str, object]:
@@ -103,6 +190,8 @@ def _summarize_family(
     semantic_successes = 0
     highly_relevant_successes = 0
     judged_results = 0
+    relevant_results = 0
+    highly_relevant_results = 0
 
     for run in query_runs:
         results = run['results']
@@ -121,6 +210,8 @@ def _summarize_family(
             if result.get('semantic_grade') is not None
         ]
         judged_results += len(grades)
+        relevant_results += sum(grade >= 1 for grade in grades)
+        highly_relevant_results += sum(grade == 2 for grade in grades)
         semantic_successes += int(any(grade >= 1 for grade in grades))
         highly_relevant_successes += int(any(grade == 2 for grade in grades))
 
@@ -138,13 +229,26 @@ def _summarize_family(
             if latencies
             else None
         ),
-        'mean_overlap_with_flat_at_k': statistics.mean(overlaps) if overlaps else None,
-        'top1_agreement_with_flat': top1_matches / query_count if query_count else None,
-        'semantic_recall_at_k': semantic_successes / query_count if query_count else None,
-        'highly_relevant_recall_at_k': (
+        'ann_recall_at_k': statistics.mean(overlaps) if overlaps else None,
+        'ann_recall_at_1': top1_matches / query_count if query_count else None,
+        'semantic_precision_at_k': (
+            relevant_results / judged_results if judged_results else None
+        ),
+        'highly_relevant_precision_at_k': (
+            highly_relevant_results / judged_results if judged_results else None
+        ),
+        'semantic_hit_at_k': semantic_successes / query_count if query_count else None,
+        'highly_relevant_hit_at_k': (
             highly_relevant_successes / query_count if query_count else None
         ),
         'mean_semantic_ndcg_at_k': statistics.mean(ndcgs) if ndcgs else None,
+        'bytes_per_vector': index_size_bytes / image_count if image_count else None,
+        'compression_ratio_vs_flat': (
+            flat_index_size_bytes / index_size_bytes if index_size_bytes else None
+        ),
+        'queries_per_second': (
+            1000 / statistics.mean(latencies) if latencies else None
+        ),
     }
 
 
@@ -178,6 +282,8 @@ def _render_report(
     queries: list[HardQuery],
     runs: list[dict[str, object]],
     summary: dict[str, dict[str, object]],
+    *,
+    top_k: int,
 ) -> str:
     summary_rows = []
     for family in DEFAULT_INDEX_FAMILIES:
@@ -188,13 +294,18 @@ def _render_report(
             f"""
             <tr>
               <th>{escape(family)}</th>
-              <td>{_format_metric(metrics['mean_overlap_with_flat_at_k'], percent=True)}</td>
-              <td>{_format_metric(metrics['top1_agreement_with_flat'], percent=True)}</td>
-              <td>{_format_metric(metrics['semantic_recall_at_k'], percent=True)}</td>
-              <td>{_format_metric(metrics['highly_relevant_recall_at_k'], percent=True)}</td>
+              <td>{_format_metric(metrics['ann_recall_at_k'], percent=True)}</td>
+              <td>{_format_metric(metrics['ann_recall_at_1'], percent=True)}</td>
+              <td>{_format_metric(metrics['semantic_precision_at_k'], percent=True)}</td>
+              <td>{_format_metric(metrics['highly_relevant_precision_at_k'], percent=True)}</td>
+              <td>{_format_metric(metrics['semantic_hit_at_k'], percent=True)}</td>
               <td>{_format_metric(metrics['mean_semantic_ndcg_at_k'])}</td>
               <td>{_format_metric(metrics['mean_query_latency_ms'])}</td>
+              <td>{_format_metric(metrics['p95_query_latency_ms'])}</td>
+              <td>{_format_metric(metrics['build_time_seconds'])}</td>
               <td>{int(metrics['index_size_bytes']) / 1024 / 1024:.2f}</td>
+              <td>{_format_metric(metrics['bytes_per_vector'])}</td>
+              <td>{_format_metric(metrics['compression_ratio_vs_flat'])}x</td>
             </tr>
             """
         )
@@ -285,7 +396,7 @@ def _render_report(
   </section>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Index type</th><th>Top-5 results matching exact search</th><th>Same top-ranked image as exact search</th><th>Queries with a relevant image in the top 5</th><th>Queries with a highly relevant image in the top 5</th><th>Ranking quality (mean nDCG@5)</th><th>Average query time (ms)</th><th>Index storage (MiB)</th></tr></thead>
+      <thead><tr><th>Index type</th><th>ANN Recall@{top_k} vs exact Flat</th><th>ANN Recall@1</th><th>Relevant retrieved images (Precision@{top_k})</th><th>Highly relevant retrieved images@{top_k}</th><th>Queries with a relevant result (Hit@{top_k})</th><th>Semantic ranking quality (nDCG@{top_k})</th><th>Mean query latency (ms)</th><th>P95 query latency (ms)</th><th>Index build time (s)</th><th>Index storage (MiB)</th><th>Bytes per vector</th><th>Compression vs Flat</th></tr></thead>
       <tbody>{''.join(summary_rows)}</tbody>
     </table>
   </div>
@@ -294,6 +405,64 @@ def _render_report(
 </body>
 </html>
 """
+
+
+def refresh_index_benchmark_report(
+    output_directory: str | Path = Path('outputs/phase2/index-comparison'),
+) -> IndexBenchmarkRun:
+    """Recompute summary metrics and HTML from saved benchmark results."""
+    output_directory = Path(output_directory)
+    results_path = output_directory / 'results.json'
+    payload = json.loads(results_path.read_text(encoding='utf-8'))
+    runs: list[dict[str, object]] = payload['runs']
+    previous_summary = payload['summary']
+    configuration = payload['configuration']
+    image_count = int(configuration['image_count'])
+    top_k = int(configuration['top_k'])
+    flat_index_size_bytes = int(previous_summary['flat']['index_size_bytes'])
+
+    queries_by_id: dict[str, HardQuery] = {}
+    for run in runs:
+        query_payload = run['query']
+        query_id = str(query_payload['id'])
+        queries_by_id.setdefault(query_id, HardQuery(**query_payload))
+
+    flat_runs_by_query = {
+        str(run['query']['id']): run
+        for run in runs
+        if run['index_family'] == 'flat'
+    }
+    summary: dict[str, dict[str, object]] = {}
+    for family in DEFAULT_INDEX_FAMILIES:
+        family_runs = [run for run in runs if run['index_family'] == family]
+        previous = previous_summary[family]
+        summary[family] = _summarize_family(
+            family,
+            family_runs,
+            flat_runs_by_query=flat_runs_by_query,
+            index_size_bytes=int(previous['index_size_bytes']),
+            flat_index_size_bytes=flat_index_size_bytes,
+            image_count=image_count,
+            build_time_seconds=float(previous['build_time_seconds']),
+            backend=str(previous['backend']),
+        )
+
+    payload['summary'] = summary
+    summary_path = output_directory / 'summary.json'
+    report_path = output_directory / 'report.html'
+    results_path.write_text(json.dumps(payload, indent=2), encoding='utf-8')
+    summary_path.write_text(json.dumps(summary, indent=2), encoding='utf-8')
+    report_path.write_text(
+        _render_report(list(queries_by_id.values()), runs, summary, top_k=top_k),
+        encoding='utf-8',
+    )
+    return IndexBenchmarkRun(
+        output_directory=output_directory,
+        results_path=results_path,
+        summary_path=summary_path,
+        report_path=report_path,
+        summary=summary,
+    )
 
 
 def repair_index_benchmark_judgments(
@@ -348,6 +517,9 @@ def repair_index_benchmark_judgments(
             run['judge_errors'] = errors
 
     old_summary = payload['summary']
+    image_count = int(payload['configuration']['image_count'])
+    top_k = int(payload['configuration']['top_k'])
+    flat_index_size_bytes = int(old_summary['flat']['index_size_bytes'])
     flat_runs_by_query = {
         str(run['query']['id']): run
         for run in runs
@@ -362,6 +534,8 @@ def repair_index_benchmark_judgments(
             family_runs,
             flat_runs_by_query=flat_runs_by_query,
             index_size_bytes=int(previous['index_size_bytes']),
+            flat_index_size_bytes=flat_index_size_bytes,
+            image_count=image_count,
             build_time_seconds=float(previous['build_time_seconds']),
             backend=str(previous['backend']),
         )
@@ -373,7 +547,10 @@ def repair_index_benchmark_judgments(
     report_path = output_directory / 'report.html'
     results_path.write_text(json.dumps(payload, indent=2), encoding='utf-8')
     summary_path.write_text(json.dumps(summary, indent=2), encoding='utf-8')
-    report_path.write_text(_render_report(queries, runs, summary), encoding='utf-8')
+    report_path.write_text(
+        _render_report(queries, runs, summary, top_k=top_k),
+        encoding='utf-8',
+    )
 
     return IndexBenchmarkRun(
         output_directory=output_directory,
@@ -393,14 +570,51 @@ def run_index_benchmark(
     limit: int = 15,
     semantic_judge: SemanticJudge | None = None,
     judge_batch_size: int = 10,
+    judge_concurrency: int = 5,
+    index_config_path: str | Path | None = DEFAULT_FROZEN_INDEX_CONFIG,
     backend: str = 'auto',
     nlist: int = 128,
     nprobe: int = 32,
     m: int = 32,
     nbits: int = 6,
 ) -> IndexBenchmarkRun:
-    if top_k <= 0 or limit <= 0 or judge_batch_size <= 0:
-        raise ValueError('top_k, limit, and judge_batch_size must be positive')
+    if top_k <= 0 or limit <= 0 or judge_batch_size <= 0 or judge_concurrency <= 0:
+        raise ValueError(
+            'top_k, limit, judge_batch_size, and judge_concurrency must be positive'
+        )
+
+    frozen_config: dict[str, object] | None = None
+    families = DEFAULT_INDEX_FAMILIES
+    if index_config_path is not None:
+        frozen_config = load_frozen_index_config(index_config_path)
+        dataset = frozen_config['dataset']
+        embedding = frozen_config['embedding']
+        ivf = frozen_config['ivf']
+        pq = frozen_config['pq']
+        opq = frozen_config['opq']
+        expected_count = int(dataset['indexed_vectors'])
+        if len(engine.images) != expected_count:
+            raise ValueError(
+                f'frozen config requires {expected_count} indexed vectors; '
+                f'engine contains {len(engine.images)}'
+            )
+        if engine.model_name != embedding['model']:
+            raise ValueError('embedding model does not match frozen index config')
+        if int(engine.image_vectors.shape[1]) != int(embedding['dimension']):
+            raise ValueError('embedding dimension does not match frozen index config')
+        if engine.seed != int(frozen_config['seed']):
+            raise ValueError('sampling seed does not match frozen index config')
+        if int(dataset['training_vectors']) != expected_count:
+            raise ValueError('v1 requires training and indexed vector counts to match')
+        families = tuple(frozen_config['index_families'])
+        backend = str(frozen_config['backend_preference'])
+        nlist = int(ivf['nlist'])
+        nprobe = int(ivf['nprobe'])
+        m = int(pq['m'])
+        nbits = int(pq['nbits'])
+        opq_dim = int(opq['output_dimension'])
+    else:
+        opq_dim = int(engine.image_vectors.shape[1])
 
     queries = load_hard_queries(queries_path)[:limit]
     output_directory = Path(output_directory)
@@ -416,8 +630,10 @@ def run_index_benchmark(
             nprobe=min(nprobe, max(1, len(engine.images))),
             m=m,
             nbits=nbits,
+            opq_dim=opq_dim,
+            training_sample_size=len(engine.images),
         )
-        for family in DEFAULT_INDEX_FAMILIES
+        for family in families
     ]
 
     print(f'Building {len(specs)} indexes over {len(engine.images)} images', flush=True)
@@ -426,6 +642,11 @@ def run_index_benchmark(
         result.spec.index_family: load_index_bundle(result.bundle_dir)
         for result in build_results
     }
+    flat_index_size_bytes = next(
+        result.index_size_bytes
+        for result in build_results
+        if result.spec.index_family == 'flat'
+    )
 
     print(f'Encoding {len(queries)} benchmark queries', flush=True)
     query_vectors = engine.encode_texts([query.query for query in queries])
@@ -453,22 +674,39 @@ def run_index_benchmark(
                 'judge_errors': [],
             }
 
-        if semantic_judge is not None:
-            unique_count = len({
-                int(result['image_id'])
-                for results in results_by_family.values()
-                for result in results
-            })
-            print(f'  judging {unique_count} unique retrieved images', flush=True)
-        judge_errors = _judge_unique_results(
-            query.query,
-            results_by_family,
-            semantic_judge,
-            batch_size=judge_batch_size,
-        )
         for run in query_runs.values():
-            run['judge_errors'] = judge_errors
             runs.append(run)
+
+    if semantic_judge is not None and callable(
+        getattr(semantic_judge, 'judge_async', None)
+    ):
+        judge_errors = asyncio.run(
+            _judge_runs_async(
+                runs,
+                semantic_judge,
+                max_concurrency=judge_concurrency,
+            )
+        )
+        for run in runs:
+            run['judge_errors'] = judge_errors
+    elif semantic_judge is not None:
+        for query in queries:
+            query_runs = [
+                run for run in runs
+                if str(run['query']['id']) == query.id
+            ]
+            results_by_family = {
+                str(run['index_family']): run['results']
+                for run in query_runs
+            }
+            judge_errors = _judge_unique_results(
+                query.query,
+                results_by_family,
+                semantic_judge,
+                batch_size=judge_batch_size,
+            )
+            for run in query_runs:
+                run['judge_errors'] = judge_errors
 
     flat_runs_by_query = {
         str(run['query']['id']): run
@@ -484,6 +722,8 @@ def run_index_benchmark(
             family_runs,
             flat_runs_by_query=flat_runs_by_query,
             index_size_bytes=build_result.index_size_bytes,
+            flat_index_size_bytes=flat_index_size_bytes,
+            image_count=len(engine.images),
             build_time_seconds=build_result.build_time_seconds,
             backend=build_result.backend,
         )
@@ -494,7 +734,15 @@ def run_index_benchmark(
             'top_k': top_k,
             'judge_enabled': semantic_judge is not None,
             'judge_batch_size': judge_batch_size,
-            'families': list(DEFAULT_INDEX_FAMILIES),
+            'judge_concurrency': judge_concurrency,
+            'judge_mode': (
+                'async_pairwise'
+                if semantic_judge is not None
+                and callable(getattr(semantic_judge, 'judge_async', None))
+                else 'sync_batched'
+            ),
+            'families': list(families),
+            'frozen_index_config': frozen_config,
             'image_count': len(engine.images),
             'model': engine.model_name,
             'seed': engine.seed,
@@ -508,7 +756,10 @@ def run_index_benchmark(
     results_path.write_text(json.dumps(payload, indent=2), encoding='utf-8')
     summary_path.write_text(json.dumps(summary, indent=2), encoding='utf-8')
     _copy_retrieved_images(output_directory, runs)
-    report_path.write_text(_render_report(queries, runs, summary), encoding='utf-8')
+    report_path.write_text(
+        _render_report(queries, runs, summary, top_k=top_k),
+        encoding='utf-8',
+    )
 
     return IndexBenchmarkRun(
         output_directory=output_directory,

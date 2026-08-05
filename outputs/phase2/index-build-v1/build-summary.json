@@ -1,0 +1,85 @@
+{
+  "configuration": {
+    "config_id": "coco-clip-5000-index-suite-v1",
+    "config_sha256": "547729cbfa6fe54fd88a127dc548435f046232bb754a5f9e2339742939343a38",
+    "config_path": "configs\\indexes\\coco_clip_5000_v1.json",
+    "training_vectors": 5000,
+    "indexed_vectors": 5000,
+    "parallel_workers": 5,
+    "embedding_model": "openai/clip-vit-base-patch32",
+    "embedding_dimension": 512
+  },
+  "suite_wall_time_seconds": 34.682825800031424,
+  "indexes": [
+    {
+      "index_family": "flat",
+      "backend": "cpu",
+      "training_time_seconds": 3.6999117583036423e-06,
+      "add_time_seconds": 0.004675700096413493,
+      "serialization_time_seconds": 0.01032929983921349,
+      "concurrent_build_time_seconds": 0.016402199864387512,
+      "add_vectors_per_second": 1069358.5766621905,
+      "index_size_bytes": 10240045,
+      "index_size_mib": 9.765667915344238,
+      "bytes_per_vector": 2048.009,
+      "compression_ratio_vs_flat": 1.0,
+      "bundle_directory": "outputs\\phase2\\index-build-v1\\indexes\\coco-s5000\\openai-clip-vit-base-patch32\\cpu\\coco-index-flat"
+    },
+    {
+      "index_family": "ivf-flat",
+      "backend": "cpu",
+      "training_time_seconds": 0.07709749997593462,
+      "add_time_seconds": 0.010946399997919798,
+      "serialization_time_seconds": 0.009964599972590804,
+      "concurrent_build_time_seconds": 0.1048002999741584,
+      "add_vectors_per_second": 456771.1759985179,
+      "index_size_bytes": 10543307,
+      "index_size_mib": 10.05488109588623,
+      "bytes_per_vector": 2108.6614,
+      "compression_ratio_vs_flat": 0.9712365389720702,
+      "bundle_directory": "outputs\\phase2\\index-build-v1\\indexes\\coco-s5000\\openai-clip-vit-base-patch32\\cpu\\coco-index-ivf-flat"
+    },
+    {
+      "index_family": "pq",
+      "backend": "cpu",
+      "training_time_seconds": 2.4201001999899745,
+      "add_time_seconds": 0.9835948999971151,
+      "serialization_time_seconds": 0.002373300027102232,
+      "concurrent_build_time_seconds": 3.4104452000465244,
+      "add_vectors_per_second": 5083.393580034489,
+      "index_size_bytes": 251158,
+      "index_size_mib": 0.23952293395996094,
+      "bytes_per_vector": 50.2316,
+      "compression_ratio_vs_flat": 40.77132721235238,
+      "bundle_directory": "outputs\\phase2\\index-build-v1\\indexes\\coco-s5000\\openai-clip-vit-base-patch32\\cpu\\coco-index-pq"
+    },
+    {
+      "index_family": "opq",
+      "backend": "cpu",
+      "training_time_seconds": 28.101544699864462,
+      "add_time_seconds": 0.0243711001239717,
+      "serialization_time_seconds": 0.003483799984678626,
+      "concurrent_build_time_seconds": 28.134329500142485,
+      "add_vectors_per_second": 205161.02984952825,
+      "index_size_bytes": 1299805,
+      "index_size_mib": 1.2395906448364258,
+      "bytes_per_vector": 259.961,
+      "compression_ratio_vs_flat": 7.878139413219675,
+      "bundle_directory": "outputs\\phase2\\index-build-v1\\indexes\\coco-s5000\\openai-clip-vit-base-patch32\\cpu\\coco-index-opq"
+    },
+    {
+      "index_family": "ivf-pq",
+      "backend": "cpu",
+      "training_time_seconds": 4.077154800062999,
+      "add_time_seconds": 0.025554100051522255,
+      "serialization_time_seconds": 0.0017295998986810446,
+      "concurrent_build_time_seconds": 4.110591199947521,
+      "add_vectors_per_second": 195663.31782058396,
+      "index_size_bytes": 554420,
+      "index_size_mib": 0.5287361145019531,
+      "bytes_per_vector": 110.884,
+      "compression_ratio_vs_flat": 18.469833339345623,
+      "bundle_directory": "outputs\\phase2\\index-build-v1\\indexes\\coco-s5000\\openai-clip-vit-base-patch32\\cpu\\coco-index-ivf-pq"
+    }
+  ]
+}

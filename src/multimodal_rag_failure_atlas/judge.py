@@ -1,6 +1,7 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import base64
+import json
 import math
 import mimetypes
 import os
@@ -10,8 +11,9 @@ from typing import Protocol
 from pydantic import BaseModel, Field, ValidationError
 
 try:
-    from openai import OpenAI
+    from openai import AsyncOpenAI, OpenAI
 except ImportError:  # pragma: no cover - optional dependency during local edits
+    AsyncOpenAI = None
     OpenAI = None
 
 
@@ -94,7 +96,7 @@ def merge_judgments(
             {
                 **result,
                 'semantic_grade': judgment.relevance_grade if judgment else None,
-                'semantic_label': judgment.label if judgment else None,
+                'semantic_label': describe_grade(judgment.relevance_grade) if judgment else None,
                 'semantic_reason': judgment.reason if judgment else None,
             }
         )
@@ -142,6 +144,7 @@ class OpenAISemanticJudge:
         model: str | None = None,
         api_key: str | None = None,
         client: object | None = None,
+        async_client: object | None = None,
     ) -> None:
         if client is not None:
             self.client = client
@@ -149,6 +152,12 @@ class OpenAISemanticJudge:
             if OpenAI is None:
                 raise RuntimeError('openai is not installed')
             self.client = OpenAI(api_key=api_key)
+        if async_client is not None:
+            self.async_client = async_client
+        elif client is None and AsyncOpenAI is not None:
+            self.async_client = AsyncOpenAI(api_key=api_key)
+        else:
+            self.async_client = None
         self.model = model or os.environ.get('MMRA_JUDGE_MODEL', 'gpt-5.5')
 
     def judge(
@@ -223,8 +232,18 @@ class OpenAISemanticJudge:
 
         try:
             parsed = SemanticJudgmentResponse.model_validate_json(raw)
-        except ValidationError as error:
-            raise RuntimeError(f'could not parse semantic judge output: {error}') from error
+        except ValidationError as first_error:
+            try:
+                payload = json.loads(raw)
+                if isinstance(payload, dict) and 'rank' in payload:
+                    payload = {'judgments': [payload]}
+                elif isinstance(payload, list):
+                    payload = {'judgments': payload}
+                parsed = SemanticJudgmentResponse.model_validate(payload)
+            except (json.JSONDecodeError, ValidationError) as error:
+                raise RuntimeError(
+                    f'could not parse semantic judge output: {first_error}'
+                ) from error
 
         if len(parsed.judgments) != len(ranked_results):
             raise RuntimeError('semantic judge returned the wrong number of judgments')
@@ -234,6 +253,71 @@ class OpenAISemanticJudge:
         if expected_ranks != returned_ranks:
             raise RuntimeError('semantic judge returned judgments out of order')
 
+        return merge_judgments(ranked_results, parsed.judgments)
+
+    async def judge_async(
+        self,
+        query: str,
+        results: list[dict[str, object]],
+    ) -> list[dict[str, object]]:
+        if not results:
+            return []
+        if len(results) != 1:
+            raise ValueError('async semantic judging requires exactly one image per request')
+        if self.async_client is None:
+            raise RuntimeError('async OpenAI client is unavailable')
+
+        ranked_results = [{**results[0], 'rank': 1}]
+        result = ranked_results[0]
+        instructions = [
+            'Judge semantic relevance between the caption and the retrieved image.',
+            'Inspect the image pixels. Ignore filenames and similarity scores.',
+            'Use 2 for highly relevant, 1 for semantically close, and 0 for irrelevant.',
+            'Return one JSON judgment with rank, relevance_grade, label, and reason.',
+            'Keep the reason short and concrete.',
+        ]
+        content: list[dict[str, object]] = [
+            {'type': 'input_text', 'text': '\n'.join(instructions)},
+            {'type': 'input_text', 'text': f'Query caption: {query}'},
+            {
+                'type': 'input_image',
+                'image_url': _image_data_url(Path(str(result['path']))),
+            },
+        ]
+
+        async def request_judgment(max_output_tokens: int) -> object:
+            return await self.async_client.responses.create(  # type: ignore[attr-defined]
+                model=self.model,
+                input=[{'role': 'user', 'content': content}],
+                max_output_tokens=max_output_tokens,
+                text={'format': {'type': 'json_object'}},
+            )
+
+        response = await request_judgment(1000)
+        raw = getattr(response, 'output_text', '')
+        if _response_was_truncated(response):
+            response = await request_judgment(2000)
+            raw = getattr(response, 'output_text', '')
+        if not raw:
+            raise RuntimeError('semantic judge did not return text')
+
+        try:
+            parsed = SemanticJudgmentResponse.model_validate_json(raw)
+        except ValidationError as first_error:
+            try:
+                payload = json.loads(raw)
+                if isinstance(payload, dict) and 'rank' in payload:
+                    payload = {'judgments': [payload]}
+                elif isinstance(payload, list):
+                    payload = {'judgments': payload}
+                parsed = SemanticJudgmentResponse.model_validate(payload)
+            except (json.JSONDecodeError, ValidationError) as error:
+                raise RuntimeError(
+                    f'could not parse semantic judge output: {first_error}'
+                ) from error
+
+        if len(parsed.judgments) != 1 or parsed.judgments[0].rank != 1:
+            raise RuntimeError('semantic judge must return exactly one rank-1 judgment')
         return merge_judgments(ranked_results, parsed.judgments)
 
 

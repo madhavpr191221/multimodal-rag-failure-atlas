@@ -6,6 +6,7 @@ import hashlib
 import os
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -220,27 +221,41 @@ def _build_index_with_backend(
     *,
     backend: str,
     device_ids: list[int],
-) -> tuple[Any, Any, list[int]]:
+) -> tuple[Any, Any, list[int], dict[str, float]]:
     dimension = vectors.shape[1]
     cpu_index = _build_cpu_index(faiss, spec, dimension)
     train_vectors = _training_vectors(vectors, spec)
+    training_start = time.perf_counter()
     if getattr(cpu_index, 'is_trained', True) is False:
         cpu_index.train(train_vectors)
+    training_time_seconds = time.perf_counter() - training_start
     _maybe_set_nprobe(cpu_index, spec)
 
     index_for_add = cpu_index
     gpu_resources = None
+    backend_setup_start = time.perf_counter()
     if backend == 'gpu':
         gpu_resources = faiss.StandardGpuResources()
         index_for_add = faiss.index_cpu_to_gpu(gpu_resources, device_ids[0], cpu_index)
         _maybe_set_nprobe(index_for_add, spec)
+    backend_setup_time_seconds = time.perf_counter() - backend_setup_start
 
+    add_start = time.perf_counter()
     index_for_add.add(vectors)
+    add_time_seconds = time.perf_counter() - add_start
 
+    backend_finalize_start = time.perf_counter()
     if backend == 'gpu':
         cpu_index = faiss.index_gpu_to_cpu(index_for_add)
         _maybe_set_nprobe(cpu_index, spec)
-    return cpu_index, index_for_add, device_ids
+    backend_finalize_time_seconds = time.perf_counter() - backend_finalize_start
+    timings = {
+        'training_time_seconds': training_time_seconds,
+        'backend_setup_time_seconds': backend_setup_time_seconds,
+        'add_time_seconds': add_time_seconds,
+        'backend_finalize_time_seconds': backend_finalize_time_seconds,
+    }
+    return cpu_index, index_for_add, device_ids, timings
 
 
 def _build_items_table(engine: ImageSearch, *, dataset_name: str, dataset_split: str) -> pd.DataFrame:
@@ -313,7 +328,7 @@ def build_phase2a_index_bundle(
     np.save(embeddings_path, vectors.astype(np.float32, copy=False))
 
     start_time = time.perf_counter()
-    cpu_index, _, device_ids = _build_index_with_backend(
+    cpu_index, _, device_ids, stage_timings = _build_index_with_backend(
         faiss,
         spec,
         vectors,
@@ -323,8 +338,11 @@ def build_phase2a_index_bundle(
     build_time_seconds = time.perf_counter() - start_time
 
     index_path = bundle_dir / 'index.faiss'
+    serialization_start = time.perf_counter()
     faiss.write_index(cpu_index, str(index_path))
+    serialization_time_seconds = time.perf_counter() - serialization_start
     index_size_bytes = index_path.stat().st_size
+    total_build_time_seconds = build_time_seconds + serialization_time_seconds
 
     manifest = {
         'artifact_version': 'phase2a-v1',
@@ -362,6 +380,9 @@ def build_phase2a_index_bundle(
         'rerank_model': None,
         'build_seed': spec.seed,
         'build_time_seconds': build_time_seconds,
+        'serialization_time_seconds': serialization_time_seconds,
+        'total_build_time_seconds': total_build_time_seconds,
+        **stage_timings,
         'index_size_bytes': index_size_bytes,
         'peak_memory_bytes': None,
         'top_k': None,
@@ -397,6 +418,9 @@ def build_phase2a_index_bundle(
         'vector_count': int(vectors.shape[0]),
         'embedding_dim': int(vectors.shape[1]),
         'build_time_seconds': build_time_seconds,
+        'serialization_time_seconds': serialization_time_seconds,
+        'total_build_time_seconds': total_build_time_seconds,
+        **stage_timings,
         'index_size_bytes': index_size_bytes,
         'sample_size': actual_sample_size,
         'dataset_split': dataset_split,
@@ -441,16 +465,39 @@ def build_phase2a_index_suite(
     *,
     faiss_module: Any | None = None,
     git_commit: str | None = None,
+    max_workers: int = 1,
 ) -> list[Phase2ABuildResult]:
-    return [
-        build_phase2a_index_bundle(
-            engine,
-            spec,
-            faiss_module=faiss_module,
-            git_commit=git_commit,
-        )
-        for spec in specs
-    ]
+    if max_workers <= 0:
+        raise ValueError('max_workers must be positive')
+    faiss = _import_faiss(faiss_module)
+    uses_gpu = any(_select_backend(faiss, spec.backend)[0] == 'gpu' for spec in specs)
+    worker_count = 1 if uses_gpu else min(max_workers, len(specs))
+    if worker_count == 1:
+        return [
+            build_phase2a_index_bundle(
+                engine,
+                spec,
+                faiss_module=faiss,
+                git_commit=git_commit,
+            )
+            for spec in specs
+        ]
+
+    ordered_results: list[Phase2ABuildResult | None] = [None] * len(specs)
+    with ThreadPoolExecutor(max_workers=worker_count) as executor:
+        futures = {
+            executor.submit(
+                build_phase2a_index_bundle,
+                engine,
+                spec,
+                faiss_module=faiss,
+                git_commit=git_commit,
+            ): index
+            for index, spec in enumerate(specs)
+        }
+        for future in as_completed(futures):
+            ordered_results[futures[future]] = future.result()
+    return [result for result in ordered_results if result is not None]
 
 
 
