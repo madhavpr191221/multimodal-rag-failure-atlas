@@ -49,14 +49,30 @@ def test_run_hard_query_benchmark_writes_outputs(tmp_path) -> None:
     image_path = tmp_path / 'sample.jpg'
     Image.new('RGB', (4, 4)).save(image_path)
 
-    queries_path = tmp_path / 'queries.txt'
+    queries_path = tmp_path / 'queries.json'
     queries_path.write_text(
-        '\n'.join(
-            [
-                '# category | difficulty | query | expected_failure',
-                'control|easy|A dog in grass|none',
-                'hard|hard|A person with a bat|ambiguous_query',
-            ]
+        json.dumps(
+            {
+                'benchmark_id': 'mmra-test',
+                'version': 1,
+                'dataset': 'coco',
+                'queries': [
+                    {
+                        'id': 'control-easy-001',
+                        'query': 'A dog in grass',
+                        'category': 'control',
+                        'difficulty': 'easy',
+                        'expected_failure': 'none',
+                    },
+                    {
+                        'id': 'hard-hard-001',
+                        'query': 'A person with a bat',
+                        'category': 'hard',
+                        'difficulty': 'hard',
+                        'expected_failure': 'ambiguous_query',
+                    },
+                ],
+            }
         ),
         encoding='utf-8',
     )

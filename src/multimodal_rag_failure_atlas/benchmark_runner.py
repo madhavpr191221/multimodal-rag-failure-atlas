@@ -198,10 +198,13 @@ def _write_results_csv(path: Path, runs: list[BenchmarkQueryRun]) -> None:
             rows.append(
                 {
                     'query_index': run_index,
+                    'query_id': run.query.id,
                     'category': run.query.category,
                     'difficulty': run.query.difficulty,
                     'query': run.query.query,
                     'expected_failure': run.query.expected_failure,
+                    'source': run.query.source,
+                    'notes': run.query.notes,
                     'rank': result.rank,
                     'image_id': result.image_id,
                     'file_name': result.file_name,
@@ -217,10 +220,13 @@ def _write_results_csv(path: Path, runs: list[BenchmarkQueryRun]) -> None:
 
     fieldnames = [
         'query_index',
+        'query_id',
         'category',
         'difficulty',
         'query',
         'expected_failure',
+        'source',
+        'notes',
         'rank',
         'image_id',
         'file_name',
@@ -301,6 +307,8 @@ def _render_html_report(summary: dict[str, object], runs: list[BenchmarkQueryRun
                 <div>
                   <p class="meta">{escape(run.query.category)} · {escape(run.query.difficulty)} · expected {escape(run.query.expected_failure)}</p>
                   <h2>{escape(run.query.query)}</h2>
+                  <p class="query-source">{escape(run.query.source or 'manual')}</p>
+                  <p class="query-notes">{escape(run.query.notes or '')}</p>
                 </div>
                 <div class="query-stats">
                   <span>nDCG@k {ndcg_html}</span>
@@ -334,7 +342,7 @@ def _render_html_report(summary: dict[str, object], runs: list[BenchmarkQueryRun
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MMRA Phase 2 Benchmark Report</title>
+  <title>MMRA Phase 2B Hard-Query Benchmark Report</title>
   <style>
     :root {{ color-scheme: light; --ink: #16201f; --muted: #64706c; --line: rgba(22,32,31,.1); --paper: #f7f4ee; --card: #fff; --accent: #d85f39; }}
     * {{ box-sizing: border-box; }}
@@ -368,7 +376,7 @@ def _render_html_report(summary: dict[str, object], runs: list[BenchmarkQueryRun
 <body>
   <main>
     <section class="hero">
-      <p class="meta">Phase 2 · Hard-query failure benchmark</p>
+      <p class="meta">Phase 2B - Hard-query failure benchmark</p>
       <h1>Benchmark report</h1>
       <div class="summary-grid">{summary_cards}</div>
     </section>

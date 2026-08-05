@@ -13,7 +13,6 @@ from PIL import Image
 from qdrant_client import QdrantClient, models
 from torch import Tensor
 from tqdm import tqdm
-from transformers import AutoModel, AutoProcessor
 
 from multimodal_rag_failure_atlas.judge import SemanticJudge, semantic_ndcg, summarize_judgments
 
@@ -66,18 +65,22 @@ def load_coco_sample(
     source_images = source['images']
     source_captions = source['annotations']
 
-    if sample_size <= 0 or sample_size > len(source_images):
-        raise ValueError('sample_size must be between 1 and the number of images')
-
     image_by_id = {image['id']: image for image in source_images}
-    selected_ids = set(
-        random.Random(seed).sample(sorted(image_by_id), sample_size)
-    )
+    if sample_size <= 0:
+        selected_ids = set(image_by_id)
+    else:
+        if sample_size > len(source_images):
+            raise ValueError('sample_size must be between 1 and the number of images')
+        selected_ids = set(
+            random.Random(seed).sample(sorted(image_by_id), sample_size)
+        )
     images = [
         {
             'id': image_id,
             'file_name': image_by_id[image_id]['file_name'],
             'path': str(images_directory / image_by_id[image_id]['file_name']),
+            'width': image_by_id[image_id].get('width'),
+            'height': image_by_id[image_id].get('height'),
         }
         for image_id in sorted(selected_ids)
     ]
@@ -162,9 +165,11 @@ class ImageSearch:
         device: str = 'auto',
         image_batch_size: int = 32,
     ) -> None:
+        self.annotations_path = Path(annotations_path)
+        self.images_directory = Path(images_directory)
         self.images, self.captions = load_coco_sample(
-            annotations_path,
-            images_directory,
+            self.annotations_path,
+            self.images_directory,
             sample_size=sample_size,
             seed=seed,
         )
@@ -180,6 +185,12 @@ class ImageSearch:
             device = 'cuda' if torch.cuda.is_available() else 'cpu'
         self.device = torch.device(device)
         hf_token = _hugging_face_token()
+        try:
+            from transformers import AutoModel, AutoProcessor
+        except Exception as error:
+            raise RuntimeError(
+                'transformers is required to build image embeddings. Install the project dependencies, then rerun.'
+            ) from error
         self.processor = AutoProcessor.from_pretrained(model_name, token=hf_token)
         self.model = AutoModel.from_pretrained(model_name, token=hf_token).to(self.device)
         self.model.eval()
@@ -262,6 +273,13 @@ class ImageSearch:
             )
         return torch.cat(batches)
 
+    def encode_texts(self, texts: list[str], *, batch_size: int = 64) -> Tensor:
+        if not texts or any(not text.strip() for text in texts):
+            raise ValueError('texts must contain at least one non-empty caption')
+        if batch_size <= 0:
+            raise ValueError('batch_size must be positive')
+        return self._encode_texts(texts, batch_size=batch_size)
+
     def _query_vector(self, vector: Tensor, *, top_k: int) -> list[dict[str, object]]:
         response = self.client.query_points(
             collection_name=COLLECTION_NAME,
@@ -286,7 +304,7 @@ class ImageSearch:
             raise ValueError('caption must not be empty')
         if top_k <= 0:
             raise ValueError('top_k must be positive')
-        vector = self._encode_texts([caption])[0]
+        vector = self.encode_texts([caption])[0]
         return self._query_vector(vector, top_k=top_k)
 
     def evaluate(

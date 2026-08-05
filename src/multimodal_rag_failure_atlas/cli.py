@@ -5,12 +5,14 @@ import json
 from pathlib import Path
 
 from multimodal_rag_failure_atlas.benchmark_runner import run_hard_query_benchmark
+from multimodal_rag_failure_atlas.indexing.faiss_bundles import Phase2AIndexSpec, build_phase2a_index_bundle, build_phase2a_index_suite
 from multimodal_rag_failure_atlas.experiment import (
     DEFAULT_ANNOTATIONS,
     DEFAULT_IMAGES,
     DEFAULT_MODEL,
     ImageSearch,
 )
+from multimodal_rag_failure_atlas.index_benchmark import run_index_benchmark
 from multimodal_rag_failure_atlas.judge import build_semantic_judge
 
 
@@ -51,6 +53,51 @@ def build_parser() -> argparse.ArgumentParser:
     benchmark_parser.add_argument('--top-k', type=int, default=5)
     benchmark_parser.add_argument('--limit', type=int, default=None)
     _add_common_arguments(benchmark_parser)
+
+    index_parser = commands.add_parser('index')
+    index_parser.add_argument('--output', type=Path, default=Path('outputs/phase2a'))
+    index_parser.add_argument('--index-family', choices=('flat', 'ivf-flat', 'pq', 'opq', 'ivf-pq'), default='flat')
+    index_parser.add_argument('--backend', choices=('auto', 'cpu', 'gpu'), default='auto')
+    index_parser.add_argument('--nlist', type=int, default=4096)
+    index_parser.add_argument('--m', type=int, default=32)
+    index_parser.add_argument('--nbits', type=int, default=8)
+    index_parser.add_argument('--opq-dim', type=int, default=None)
+    index_parser.add_argument('--nprobe', type=int, default=32)
+    index_parser.add_argument('--training-sample-size', type=int, default=None)
+    _add_common_arguments(index_parser)
+    index_parser.set_defaults(sample_size=0)
+
+    index_suite_parser = commands.add_parser('index-suite')
+    index_suite_parser.add_argument('--output', type=Path, default=Path('outputs/phase2a'))
+    index_suite_parser.add_argument(
+        '--families',
+        nargs='+',
+        choices=('flat', 'ivf-flat', 'pq', 'opq', 'ivf-pq'),
+        default=['flat', 'ivf-flat', 'pq', 'opq', 'ivf-pq'],
+    )
+    index_suite_parser.add_argument('--backend', choices=('auto', 'cpu', 'gpu'), default='auto')
+    index_suite_parser.add_argument('--nlist', type=int, default=4096)
+    index_suite_parser.add_argument('--m', type=int, default=32)
+    index_suite_parser.add_argument('--nbits', type=int, default=8)
+    index_suite_parser.add_argument('--opq-dim', type=int, default=None)
+    index_suite_parser.add_argument('--nprobe', type=int, default=32)
+    index_suite_parser.add_argument('--training-sample-size', type=int, default=None)
+    _add_common_arguments(index_suite_parser)
+    index_suite_parser.set_defaults(sample_size=0)
+
+    index_benchmark_parser = commands.add_parser('index-benchmark')
+    index_benchmark_parser.add_argument('--queries', type=Path, default=Path('data/benchmarks/queries.json'))
+    index_benchmark_parser.add_argument('--output', type=Path, default=Path('outputs/phase2/index-comparison'))
+    index_benchmark_parser.add_argument('--top-k', type=int, default=5)
+    index_benchmark_parser.add_argument('--limit', type=int, default=15)
+    index_benchmark_parser.add_argument('--judge-batch-size', type=int, default=10)
+    index_benchmark_parser.add_argument('--backend', choices=('auto', 'cpu', 'gpu'), default='auto')
+    index_benchmark_parser.add_argument('--nlist', type=int, default=128)
+    index_benchmark_parser.add_argument('--nprobe', type=int, default=32)
+    index_benchmark_parser.add_argument('--m', type=int, default=32)
+    index_benchmark_parser.add_argument('--nbits', type=int, default=6)
+    _add_common_arguments(index_benchmark_parser)
+    index_benchmark_parser.set_defaults(sample_size=0)
 
     return parser
 
@@ -116,3 +163,56 @@ def main() -> None:
         print(f'Report: {run.report_path}')
         print(f'CSV: {run.results_path}')
         print(f'JSON: {run.json_path}')
+    elif args.command == 'index-benchmark':
+        run = run_index_benchmark(
+            engine,
+            queries_path=args.queries,
+            output_directory=args.output,
+            top_k=args.top_k,
+            limit=args.limit,
+            semantic_judge=semantic_judge,
+            judge_batch_size=args.judge_batch_size,
+            backend=args.backend,
+            nlist=args.nlist,
+            nprobe=args.nprobe,
+            m=args.m,
+            nbits=args.nbits,
+        )
+        print(json.dumps(run.summary, indent=2))
+        print(f'Report: {run.report_path}')
+        print(f'Results: {run.results_path}')
+    elif args.command == 'index':
+        spec = Phase2AIndexSpec(
+            index_family=args.index_family,
+            backend=args.backend,
+            output_root=args.output,
+            sample_size=args.sample_size,
+            seed=args.seed,
+            nlist=args.nlist,
+            m=args.m,
+            nbits=args.nbits,
+            opq_dim=args.opq_dim,
+            nprobe=args.nprobe,
+            training_sample_size=args.training_sample_size,
+        )
+        bundle = build_phase2a_index_bundle(engine, spec)
+        print(json.dumps(bundle.summary(), indent=2))
+    elif args.command == 'index-suite':
+        specs = [
+            Phase2AIndexSpec(
+                index_family=family,
+                backend=args.backend,
+                output_root=args.output,
+                sample_size=args.sample_size,
+                seed=args.seed,
+                nlist=args.nlist,
+                m=args.m,
+                nbits=args.nbits,
+                opq_dim=args.opq_dim,
+                nprobe=args.nprobe,
+                training_sample_size=args.training_sample_size,
+            )
+            for family in args.families
+        ]
+        bundles = build_phase2a_index_suite(engine, specs)
+        print(json.dumps([bundle.summary() for bundle in bundles], indent=2))

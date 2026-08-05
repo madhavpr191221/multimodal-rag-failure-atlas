@@ -1,0 +1,143 @@
+{
+    "benchmark_id":  "mmra-phase2-hard-queries",
+    "version":  2,
+    "dataset":  "coco",
+    "source":  "curated Phase 2 index-comparison baseline",
+    "queries":  [
+                    {
+                        "id":  "control-easy-001",
+                        "query":  "A dog running through grass",
+                        "category":  "control",
+                        "difficulty":  "easy",
+                        "expected_failure":  "none",
+                        "source":  "seeded_from_hard_queries.txt",
+                        "notes":  "Sanity check for the basic retrieval pipeline."
+                    },
+                    {
+                        "id":  "control-easy-002",
+                        "query":  "A man holding a tennis racket",
+                        "category":  "control",
+                        "difficulty":  "easy",
+                        "expected_failure":  "none",
+                        "source":  "seeded_from_hard_queries.txt",
+                        "notes":  "Sanity check for the basic retrieval pipeline."
+                    },
+                    {
+                        "id":  "control-easy-003",
+                        "query":  "A white sheep standing in a field",
+                        "category":  "control",
+                        "difficulty":  "easy",
+                        "expected_failure":  "none",
+                        "source":  "seeded_from_hard_queries.txt",
+                        "notes":  "Sanity check for the basic retrieval pipeline."
+                    },
+                    {
+                        "id":  "attribute_swap-medium-001",
+                        "query":  "A black dog jumping over a fence",
+                        "category":  "attribute_swap",
+                        "difficulty":  "medium",
+                        "expected_failure":  "wrong_attribute",
+                        "source":  "seeded_from_hard_queries.txt",
+                        "notes":  "Checks whether the model tracks the right attribute."
+                    },
+                    {
+                        "id":  "attribute_swap-medium-002",
+                        "query":  "A red bus on a street",
+                        "category":  "attribute_swap",
+                        "difficulty":  "medium",
+                        "expected_failure":  "wrong_attribute",
+                        "source":  "seeded_from_hard_queries.txt",
+                        "notes":  "Checks whether the model tracks the right attribute."
+                    },
+                    {
+                        "id":  "count_mismatch-medium-001",
+                        "query":  "Two people riding bikes",
+                        "category":  "count_mismatch",
+                        "difficulty":  "medium",
+                        "expected_failure":  "wrong_count",
+                        "source":  "seeded_from_hard_queries.txt",
+                        "notes":  "Checks whether the model respects cardinality."
+                    },
+                    {
+                        "id":  "count_mismatch-medium-004",
+                        "query":  "Two dogs playing in the grass",
+                        "category":  "count_mismatch",
+                        "difficulty":  "medium",
+                        "expected_failure":  "wrong_count",
+                        "source":  "seeded_from_hard_queries.txt",
+                        "notes":  "Checks whether the model respects cardinality."
+                    },
+                    {
+                        "id":  "relation_spatial-hard-001",
+                        "query":  "A dog under a table",
+                        "category":  "relation_spatial",
+                        "difficulty":  "hard",
+                        "expected_failure":  "wrong_relation",
+                        "source":  "seeded_from_hard_queries.txt",
+                        "notes":  "Checks whether the model respects spatial relations."
+                    },
+                    {
+                        "id":  "relation_spatial-hard-002",
+                        "query":  "A person sitting next to a bicycle",
+                        "category":  "relation_spatial",
+                        "difficulty":  "hard",
+                        "expected_failure":  "wrong_relation",
+                        "source":  "seeded_from_hard_queries.txt",
+                        "notes":  "Checks whether the model respects spatial relations."
+                    },
+                    {
+                        "id":  "background_trap-hard-001",
+                        "query":  "A surfer on a beach at sunset",
+                        "category":  "background_trap",
+                        "difficulty":  "hard",
+                        "expected_failure":  "background_match_only",
+                        "source":  "seeded_from_hard_queries.txt",
+                        "notes":  "Checks whether the model overweights background context."
+                    },
+                    {
+                        "id":  "partial_view-hard-001",
+                        "query":  "A partially visible bicycle behind a fence",
+                        "category":  "partial_view",
+                        "difficulty":  "hard",
+                        "expected_failure":  "partial_evidence",
+                        "source":  "seeded_from_hard_queries.txt",
+                        "notes":  "Checks whether partial evidence is enough to recover the query."
+                    },
+                    {
+                        "id":  "ambiguous-hard-001",
+                        "query":  "A man with a bat",
+                        "category":  "ambiguous",
+                        "difficulty":  "hard",
+                        "expected_failure":  "ambiguous_query",
+                        "source":  "seeded_from_hard_queries.txt",
+                        "notes":  "Checks how the model handles multi-meaning captions."
+                    },
+                    {
+                        "id":  "rare_or_awkward-hard-001",
+                        "query":  "A person wearing a helmet next to a horse",
+                        "category":  "rare_or_awkward",
+                        "difficulty":  "hard",
+                        "expected_failure":  "semantic_drift",
+                        "source":  "seeded_from_hard_queries.txt",
+                        "notes":  "Checks behavior on awkward or uncommon phrasing."
+                    },
+                    {
+                        "id":  "negation_or_qualifier-hard-001",
+                        "query":  "A dog that is not running",
+                        "category":  "negation_or_qualifier",
+                        "difficulty":  "hard",
+                        "expected_failure":  "qualifier_mismatch",
+                        "source":  "seeded_from_hard_queries.txt",
+                        "notes":  "Checks whether qualifiers and negation are preserved."
+                    },
+                    {
+                        "id":  "negation_or_qualifier-hard-002",
+                        "query":  "A person without a hat standing outside",
+                        "category":  "negation_or_qualifier",
+                        "difficulty":  "hard",
+                        "expected_failure":  "qualifier_mismatch",
+                        "source":  "seeded_from_hard_queries.txt",
+                        "notes":  "Checks whether qualifiers and negation are preserved."
+                    }
+                ]
+}
