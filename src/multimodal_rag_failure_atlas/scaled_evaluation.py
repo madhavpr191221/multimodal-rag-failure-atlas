@@ -280,6 +280,9 @@ def _summarize_family(
 
     index_size_bytes = int(build_metrics['index_size_bytes'])
     mean_or_none = lambda values: statistics.mean(values) if values else None
+    median_or_none = lambda values: statistics.median(values) if values else None
+    min_or_none = lambda values: min(values) if values else None
+    max_or_none = lambda values: max(values) if values else None
     summary: dict[str, object] = {
         'index_family': family,
         'backend': build_metrics['backend'],
@@ -292,11 +295,26 @@ def _summarize_family(
         'source_image_hit_at_k': mean_or_none(per_query['source_image_hit_at_k']),
         'source_image_top1_accuracy': mean_or_none(per_query['source_image_top1_accuracy']),
         'semantic_precision_at_k': mean_or_none(per_query['semantic_precision_at_k']),
+        'median_semantic_precision_at_k': median_or_none(
+            per_query['semantic_precision_at_k']
+        ),
+        'minimum_semantic_precision_at_k': min_or_none(
+            per_query['semantic_precision_at_k']
+        ),
+        'maximum_semantic_precision_at_k': max_or_none(
+            per_query['semantic_precision_at_k']
+        ),
         'highly_relevant_precision_at_k': mean_or_none(
+            per_query['highly_relevant_precision_at_k']
+        ),
+        'median_highly_relevant_precision_at_k': median_or_none(
             per_query['highly_relevant_precision_at_k']
         ),
         'semantic_hit_at_k': mean_or_none(per_query['semantic_hit_at_k']),
         'mean_semantic_ndcg_at_k': mean_or_none(per_query['mean_semantic_ndcg_at_k']),
+        'median_semantic_ndcg_at_k': median_or_none(
+            per_query['mean_semantic_ndcg_at_k']
+        ),
         'mean_query_latency_ms': mean_or_none(per_query['latency_ms']),
         'p95_query_latency_ms': float(np.percentile(per_query['latency_ms'], 95)),
         'build_time_seconds': float(build_metrics['concurrent_build_time_seconds']),
@@ -367,26 +385,47 @@ def _render_report(
     manifest_id: str,
     judge_errors: list[str],
 ) -> str:
-    rows: list[str] = []
+    query_count = int(query_set.removeprefix('q'))
+    quality_rows: list[str] = []
+    efficiency_rows: list[str] = []
+    fidelity_rows: list[str] = []
     for family in DEFAULT_INDEX_FAMILIES:
         metrics = summary[family]
-        rows.append(
+        minimum = metrics.get('minimum_semantic_precision_at_k')
+        maximum = metrics.get('maximum_semantic_precision_at_k')
+        quality_range = (
+            'not judged'
+            if minimum is None or maximum is None
+            else f'{float(minimum) * 100:.1f}% to {float(maximum) * 100:.1f}%'
+        )
+        quality_rows.append(
             f'''<tr>
             <th>{escape(family)}</th>
-            <td>{_format_value(metrics, 'exact_neighbor_recovery_at_k', percent=True)}</td>
-            <td>{_format_value(metrics, 'exact_top1_agreement', percent=True)}</td>
-            <td>{_format_value(metrics, 'source_image_hit_at_k', percent=True)}</td>
-            <td>{_format_value(metrics, 'source_image_top1_accuracy', percent=True)}</td>
             <td>{_format_value(metrics, 'semantic_precision_at_k', percent=True)}</td>
+            <td>{_format_value(metrics, 'median_semantic_precision_at_k', percent=True)}</td>
+            <td>{quality_range}</td>
             <td>{_format_value(metrics, 'highly_relevant_precision_at_k', percent=True)}</td>
             <td>{_format_value(metrics, 'semantic_hit_at_k', percent=True)}</td>
             <td>{_format_value(metrics, 'mean_semantic_ndcg_at_k')}</td>
+            <td>{_format_value(metrics, 'median_semantic_ndcg_at_k')}</td>
+            </tr>'''
+        )
+        efficiency_rows.append(
+            f'''<tr><th>{escape(family)}</th>
             <td>{_format_value(metrics, 'mean_query_latency_ms', suffix=' ms')}</td>
             <td>{_format_value(metrics, 'p95_query_latency_ms', suffix=' ms')}</td>
             <td>{float(metrics['build_time_seconds']):.3f} s</td>
             <td>{int(metrics['index_size_bytes']) / 1024 / 1024:.2f} MiB</td>
             <td>{float(metrics['bytes_per_vector']):.2f}</td>
             <td>{float(metrics['compression_ratio_vs_flat']):.2f}x</td>
+            </tr>'''
+        )
+        fidelity_rows.append(
+            f'''<tr><th>{escape(family)}</th>
+            <td>{_format_value(metrics, 'exact_neighbor_recovery_at_k', percent=True)}</td>
+            <td>{_format_value(metrics, 'exact_top1_agreement', percent=True)}</td>
+            <td>{_format_value(metrics, 'source_image_hit_at_k', percent=True)}</td>
+            <td>{_format_value(metrics, 'source_image_top1_accuracy', percent=True)}</td>
             </tr>'''
         )
     warning = (
@@ -398,7 +437,7 @@ def _render_report(
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Scaled FAISS retrieval evaluation</title>
+<title>Index retrieval quality comparison</title>
 <style>
 :root{{--paper:#f6f3ec;--card:#fff;--ink:#12201f;--muted:#66736f;--line:#ddd7cb;--accent:#a74129}}
 *{{box-sizing:border-box}}body{{margin:0;background:var(--paper);color:var(--ink);font-family:Inter,system-ui,sans-serif}}
@@ -406,7 +445,7 @@ main{{width:min(1800px,calc(100% - 28px));margin:auto;padding:36px 0 64px}}
 .eyebrow{{color:var(--accent);text-transform:uppercase;letter-spacing:.12em;font-size:.78rem}}
 h1{{margin:.35rem 0 .6rem;font-size:clamp(2rem,4vw,3.6rem)}}.intro{{max-width:980px;color:var(--muted);line-height:1.6}}
 .table-wrap{{margin-top:28px;overflow:auto;border:1px solid var(--line);border-radius:18px;background:var(--card)}}
-table{{width:100%;min-width:1900px;border-collapse:collapse}}th,td{{padding:16px 14px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}}
+table{{width:100%;min-width:900px;border-collapse:collapse}}th,td{{padding:16px 14px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}}
 th:first-child{{text-align:left;position:sticky;left:0;background:var(--card)}}thead th{{color:var(--muted);font-size:.75rem;text-transform:uppercase;letter-spacing:.06em}}
 td small{{display:block;margin-top:5px;color:var(--muted);font-size:.7rem;white-space:nowrap}}.missing{{color:var(--muted)}}.warning{{color:var(--accent)}}
 code{{background:#ebe6db;padding:.15rem .35rem;border-radius:5px}}
@@ -418,22 +457,33 @@ code{{background:#ebe6db;padding:.15rem .35rem;border-radius:5px}}
 @media(max-width:760px){{.metric-guide dl{{grid-template-columns:1fr}}.metric-guide dt{{padding-bottom:4px}}.metric-guide dd{{padding-top:0;border-top:0}}}}
 </style></head>
 <body><main>
-<p class="eyebrow">Phase 3 / scaled retrieval evaluation</p>
-<h1>FAISS index performance on {escape(query_set.upper())}</h1>
-<p class="intro">Manifest <code>{escape(manifest_id)}</code>. Every index receives the same caption vectors in the same order. Exact-neighbour recovery compares each approximate index with exact Flat. Source-image Hit@k checks whether the COCO image attached to each caption appears in the retrieved top-k. Semantic metrics use cached pairwise multimodal judgments. Query metrics and latency include 95% bootstrap confidence intervals.</p>
+<p class="eyebrow">Phase 3 / index quality comparison</p>
+<h1>Retrieval quality, speed, and storage on {escape(query_set.upper())}</h1>
+<p class="intro">Every index receives the same {query_count} captions and returns five images per caption. The same multimodal judge scores every caption-image pair. Repeated pairs are judged once and reused. Search timing excludes caption encoding and VLM waiting time.</p>
 {warning}
+<h2>Semantic retrieval quality</h2>
 <div class="table-wrap"><table><thead><tr>
-<th>Index type</th><th>Exact-neighbour recovery@{top_k}</th><th>Exact top-1 agreement</th>
-<th>Source-image Hit@{top_k}</th><th>Source-image Top-1 Accuracy</th>
-<th>Relevant images (Precision@{top_k})</th><th>Highly relevant images (Precision@{top_k})</th>
-<th>Queries with relevant result (Hit@{top_k})</th><th>Semantic ranking quality (nDCG@{top_k})</th>
-<th>Mean query latency</th><th>P95 query latency</th><th>Index build time</th>
-<th>Index storage</th><th>Bytes per vector</th><th>Compression vs Flat</th>
-</tr></thead><tbody>{''.join(rows)}</tbody></table></div>
+<th>Index</th><th>Mean relevant images (Precision@{top_k})</th><th>Median relevant images</th><th>Minimum to maximum</th><th>Mean highly relevant images</th><th>Captions with at least one relevant image (Hit@{top_k})</th><th>Mean ranking quality (nDCG@{top_k})</th><th>Median ranking quality</th>
+</tr></thead><tbody>{''.join(quality_rows)}</tbody></table></div>
+<h2>Speed and storage</h2>
+<div class="table-wrap"><table><thead><tr><th>Index</th><th>Mean search time</th><th>P95 search time</th><th>Build time</th><th>Storage</th><th>Bytes per vector</th><th>Compression vs Flat</th></tr></thead><tbody>{''.join(efficiency_rows)}</tbody></table></div>
+<h2>Index fidelity checks</h2>
+<p class="intro">These checks compare indexes with Flat or with the caption's original COCO image. They support the semantic-quality result but are not the main quality score.</p>
+<div class="table-wrap"><table><thead><tr><th>Index</th><th>Exact-neighbour recovery@{top_k}</th><th>Exact top-1 agreement</th><th>Source-image Hit@{top_k}</th><th>Source-image Top-1 Accuracy</th></tr></thead><tbody>{''.join(fidelity_rows)}</tbody></table></div>
 <section class="metric-guide">
 <h2>How each number is measured</h2>
-<p class="guide-intro">Every percentage is first calculated for each caption query and then averaged across the {escape(query_set.upper())} query set.</p>
+<p class="guide-intro">The VLM first scores each retrieved image as highly relevant, semantically close, or irrelevant. We calculate one score for each caption and index, then summarize those {query_count} caption scores.</p>
 <dl>
+<dt>Mean relevant images (Precision@{top_k})</dt>
+<dd>For each caption, count highly relevant plus semantically close images and divide by {top_k}. The mean is the average of those {query_count} caption scores.</dd>
+<dt>Median relevant images</dt>
+<dd>Sort the {query_count} caption scores and take the middle value. Half the captions score at or above it and half score at or below it.</dd>
+<dt>Minimum to maximum</dt>
+<dd>The lowest and highest per-caption Precision@{top_k} scores observed for that index.</dd>
+<dt>Mean highly relevant images</dt>
+<dd>For each caption, count only images judged highly relevant, divide by {top_k}, and average across captions.</dd>
+<dt>Mean and median nDCG@{top_k}</dt>
+<dd>nDCG checks whether the strongest matches appear first. A value of 1 means the five judged images are in the best possible order; 0 means none is relevant.</dd>
 <dt>Exact-neighbour recovery@{top_k}</dt>
 <dd>Flat search supplies the reference top {top_k}. We count how many of those same images appear in another index's top {top_k}, divide by {top_k}, and average across queries. Higher means the compressed index preserves more of Flat's choices.</dd>
 <dt>Exact top-1 agreement</dt>
@@ -463,7 +513,7 @@ code{{background:#ebe6db;padding:.15rem .35rem;border-radius:5px}}
 <dt>Compression vs Flat</dt>
 <dd>Flat's index size divided by this index's size. For example, 10x means the index is about ten times smaller than Flat. A value below 1x means it is larger than Flat.</dd>
 </dl>
-<p class="ci-note"><strong>95% CI:</strong> the displayed range comes from repeatedly resampling the 50 queries. It shows how much a query-dependent result may change if a different set of similar queries were selected.</p>
+<p class="ci-note"><strong>95% CI:</strong> the small range below each mean comes from repeatedly resampling the {query_count} captions. It shows how much the reported mean may change with a different similar caption sample.</p>
 </section>
 </main></body></html>'''
 
