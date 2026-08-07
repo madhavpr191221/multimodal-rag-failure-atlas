@@ -14,22 +14,40 @@
   <main class="shell">
     <header class="hero">
       <div>
-        <p class="eyebrow">Phase 3 · FAISS index comparison</p>
-        <h1>One caption. Five indexes.</h1>
-        <p class="hero-copy">Compare retrieval quality, speed, storage, and compression using the same CLIP query and the same multimodal judge.</p>
+        <p class="eyebrow">FAISS index comparison</p>
+        <h1>Measure retrieval quality, index by index.</h1>
+        <p class="hero-copy">Compare five FAISS index families using the same CLIP query and the same multimodal judge.</p>
       </div>
       <a id="report-link" class="report-link disabled" href="#" target="_blank" rel="noopener">Open Q100 report</a>
     </header>
 
     <form id="search-form" class="query-panel">
-      <label>
+      <div class="query-modes" role="tablist" aria-label="Query mode">
+        <button type="button" class="mode-button active" data-mode="caption">Caption</button>
+        <button type="button" class="mode-button" data-mode="image">Image</button>
+      </div>
+      <label id="caption-field">
         <span>Caption query</span>
-        <input id="caption" type="search" placeholder="Try: A person holding an umbrella in the rain" autocomplete="off" required>
+        <input id="caption" type="search" placeholder="Try: A person holding an umbrella in the rain" autocomplete="off">
+      </label>
+      <label id="image-field" hidden>
+        <span>Query image</span>
+        <span class="image-upload-control">
+          <input id="query-image" type="file" accept="image/jpeg,image/png,image/webp">
+          <span class="upload-icon" aria-hidden="true">↑</span>
+          <strong>Choose a query image</strong>
+          <small>Click to browse · JPEG, PNG, or WebP</small>
+        </span>
+        <small>JPEG, PNG, or WebP · maximum 10 MiB</small>
       </label>
       <label class="top-k-field">
         <span>Top K</span>
         <select id="top-k"></select>
       </label>
+      <div id="image-preview" class="image-preview" hidden>
+        <img id="query-image-preview" alt="Uploaded query preview">
+        <button id="clear-image" type="button">Remove image</button>
+      </div>
       <button id="search-button" type="submit">Compare indexes</button>
     </form>
 
@@ -59,7 +77,7 @@
       </div>
       <div id="comparison" class="empty-state">
         <h3>Nothing retrieved yet</h3>
-        <p>The five columns will show Flat, IVF-Flat, PQ, OPQ, and IVF-PQ results for exactly the same caption.</p>
+        <p>Each row will show Flat, IVF-Flat, PQ, OPQ, and IVF-PQ results for exactly the same query.</p>
       </div>
     </section>
   </main>
@@ -70,7 +88,7 @@
         <p class="index-name"></p>
         <div class="quality-score">
           <strong class="relevant-score">—</strong>
-          <span>relevant</span>
+          <span>highly relevant</span>
         </div>
         <dl>
           <div><dt>nDCG</dt><dd class="ndcg">—</dd></div>

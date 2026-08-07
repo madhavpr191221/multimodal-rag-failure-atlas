@@ -8,10 +8,17 @@ const querySummary = document.querySelector('#query-summary');
 const indexTemplate = document.querySelector('#index-template');
 const resultTemplate = document.querySelector('#result-template');
 const reportLink = document.querySelector('#report-link');
+const modeButtons = document.querySelectorAll('.mode-button');
+const captionField = document.querySelector('#caption-field');
+const imageField = document.querySelector('#image-field');
+const imageInput = document.querySelector('#query-image');
+const imagePreview = document.querySelector('#image-preview');
+const imagePreviewImage = document.querySelector('#query-image-preview');
+const clearImageButton = document.querySelector('#clear-image');
 
-function percent(value) {
-  return value === null || value === undefined ? '—' : `${Math.round(value * 100)}%`;
-}
+let queryMode = 'caption';
+let selectedImageFile = null;
+let previewUrl = null;
 
 function gradeTone(grade) {
   if (grade === 2) return 'high';
@@ -70,7 +77,7 @@ function renderRuns(runs) {
 
     const summary = run.semantic_summary;
     column.querySelector('.relevant-score').textContent = summary
-      ? `${summary.relevant}/${summary.judged_results}`
+      ? `${summary.highly_relevant}/${run.results.length}`
       : '—';
     column.querySelector('.ndcg').textContent = summary?.ndcg_at_k === null || summary?.ndcg_at_k === undefined
       ? '—'
@@ -131,9 +138,25 @@ async function loadConfig() {
   return config;
 }
 
-async function judge(caption, topK) {
+async function judgeCaption(caption, topK) {
   const parameters = new URLSearchParams({ caption, top_k: String(topK) });
   const response = await fetch(`/api/comparison/judge?${parameters}`);
+  if (!response.ok) throw new Error('VLM judging failed. Check the server output.');
+  const payload = await response.json();
+  renderRuns(payload.runs);
+  const errorCount = payload.judge?.error_count || 0;
+  status.textContent = errorCount
+    ? `Judging completed with ${errorCount} failed image judgments.`
+    : 'Retrieval and VLM judging complete.';
+}
+
+async function judgeImage(imageFile, topK) {
+  const body = new FormData();
+  body.append('image', imageFile);
+  const response = await fetch(`/api/comparison/image-judge?top_k=${topK}`, {
+    method: 'POST',
+    body,
+  });
   if (!response.ok) throw new Error('VLM judging failed. Check the server output.');
   const payload = await response.json();
   renderRuns(payload.runs);
@@ -147,43 +170,110 @@ async function search(event) {
   event.preventDefault();
   const caption = captionInput.value.trim();
   const topK = Number(topKSelect.value);
-  if (!caption) return;
+  if (queryMode === 'caption' && !caption) {
+    status.textContent = 'Enter a caption first.';
+    return;
+  }
+  if (queryMode === 'image' && !selectedImageFile) {
+    status.textContent = 'Choose an image first.';
+    return;
+  }
 
   searchButton.disabled = true;
-  searchButton.textContent = 'Retrieving…';
-  status.textContent = 'Encoding the caption and searching all five indexes…';
-  querySummary.textContent = `Query: “${caption}”`;
+  searchButton.textContent = queryMode === 'image' ? 'Comparing image…' : 'Retrieving…';
+  status.textContent = queryMode === 'image'
+    ? 'Encoding the image and searching all five indexes…'
+    : 'Encoding the caption and searching all five indexes…';
+  querySummary.textContent = queryMode === 'image'
+    ? `Image query: “${selectedImageFile.name}”`
+    : `Query: “${caption}”`;
   renderSkeletons(window.comparisonConfig.indexes, topK);
 
   try {
-    const parameters = new URLSearchParams({ caption, top_k: String(topK) });
-    const response = await fetch(`/api/comparison/search?${parameters}`);
+    let response;
+    if (queryMode === 'image') {
+      const body = new FormData();
+      body.append('image', selectedImageFile);
+      response = await fetch(`/api/comparison/image-search?top_k=${topK}`, {
+        method: 'POST',
+        body,
+      });
+    } else {
+      const parameters = new URLSearchParams({ caption, top_k: String(topK) });
+      response = await fetch(`/api/comparison/search?${parameters}`);
+    }
     if (!response.ok) throw new Error('Index comparison failed. Check the server output.');
     const payload = await response.json();
     renderRuns(payload.runs);
     status.textContent = payload.judge?.enabled
-      ? 'Retrieval complete. The VLM is judging unique caption–image pairs…'
+      ? 'Retrieval complete. The VLM is judging unique image pairs…'
       : 'Retrieval complete. Add OPENAI_API_KEY to enable VLM judging.';
 
     if (payload.judge?.enabled) {
-      await judge(payload.query, topK);
+      if (queryMode === 'image') {
+        await judgeImage(selectedImageFile, topK);
+      } else {
+        await judgeCaption(payload.query, topK);
+      }
     }
   } catch (error) {
     status.textContent = error.message;
   } finally {
     searchButton.disabled = false;
-    searchButton.textContent = 'Compare indexes';
+    searchButton.textContent = queryMode === 'image' ? 'Compare image' : 'Compare indexes';
   }
 }
 
+function setQueryMode(mode) {
+  queryMode = mode;
+  modeButtons.forEach((button) => {
+    button.classList.toggle('active', button.dataset.mode === mode);
+  });
+  const imageSelected = mode === 'image';
+  captionField.hidden = imageSelected;
+  imageField.hidden = !imageSelected;
+  searchButton.textContent = imageSelected ? 'Compare image' : 'Compare indexes';
+}
+
+function clearImage() {
+  selectedImageFile = null;
+  imageInput.value = '';
+  imagePreview.hidden = true;
+  imagePreviewImage.removeAttribute('src');
+  if (previewUrl) {
+    URL.revokeObjectURL(previewUrl);
+    previewUrl = null;
+  }
+}
+
+modeButtons.forEach((button) => {
+  button.addEventListener('click', () => setQueryMode(button.dataset.mode));
+});
+
 document.querySelectorAll('[data-caption]').forEach((button) => {
   button.addEventListener('click', () => {
+    setQueryMode('caption');
     captionInput.value = button.dataset.caption;
     captionInput.focus();
   });
 });
 
+imageInput.addEventListener('change', () => {
+  const [file] = imageInput.files;
+  selectedImageFile = file || null;
+  if (!selectedImageFile) {
+    clearImage();
+    return;
+  }
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = URL.createObjectURL(selectedImageFile);
+  imagePreviewImage.src = previewUrl;
+  imagePreview.hidden = false;
+});
+
+clearImageButton.addEventListener('click', clearImage);
 form.addEventListener('submit', search);
+
 loadConfig()
   .then((config) => { window.comparisonConfig = config; })
   .catch((error) => { status.textContent = error.message; });
