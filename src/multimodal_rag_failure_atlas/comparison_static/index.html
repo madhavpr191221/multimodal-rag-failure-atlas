@@ -24,6 +24,12 @@
       </div>
     </header>
 
+    <nav class="experiment-tabs" aria-label="Experiment phase">
+      <button type="button" class="experiment-tab active" data-experiment="retrieval">Retrieval Failure Atlas</button>
+      <button type="button" class="experiment-tab" data-experiment="generation">Index → Image</button>
+    </nav>
+
+    <section id="retrieval-panel" class="experiment-panel">
     <form id="search-form" class="query-panel">
       <div class="query-modes" role="tablist" aria-label="Query mode">
         <button type="button" class="mode-button active" data-mode="caption">Caption</button>
@@ -81,6 +87,54 @@
       <div id="comparison" class="empty-state">
         <h3>Nothing retrieved yet</h3>
         <p>Each row will show Flat, IVF-Flat, PQ, OPQ, and IVF-PQ results for exactly the same query.</p>
+      </div>
+    </section>
+    </section>
+
+    <section id="generation-panel" class="experiment-panel generation-section" aria-labelledby="generation-title" hidden>
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">Caption-index generation</p>
+          <h2 id="generation-title">Generated images by index</h2>
+        </div>
+        <p id="generation-summary">No generation yet.</p>
+      </div>
+      <form id="generation-form" class="generation-controls">
+        <label>
+          <span>Caption query</span>
+          <input id="generation-caption" type="search" placeholder="Try: A person holding an umbrella in the rain" autocomplete="off">
+        </label>
+        <label>
+          <span>Top K</span>
+          <select id="generation-top-k"></select>
+        </label>
+        <label>
+          <span>Seed</span>
+          <input id="generation-seed" type="number" value="17" min="0">
+        </label>
+        <button id="generate-button" type="submit">Generate images</button>
+      </form>
+      <div class="generation-summary-table-wrap">
+        <table class="generation-summary-table">
+          <caption>Generation comparison</caption>
+          <thead>
+            <tr>
+              <th>Index</th>
+              <th>Query fidelity</th>
+              <th>Attributes</th>
+              <th>Coherence</th>
+              <th>Latency</th>
+              <th>Result</th>
+            </tr>
+          </thead>
+          <tbody id="generation-summary-table-body">
+            <tr><td colspan="6">No generation results yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div id="generation-results" class="generation-empty">
+        <h3>Nothing generated yet</h3>
+        <p>Enter a caption and press Generate images to compare the five indexes.</p>
       </div>
     </section>
   </main>

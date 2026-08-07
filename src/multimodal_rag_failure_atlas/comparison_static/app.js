@@ -15,6 +15,17 @@ const imageInput = document.querySelector('#query-image');
 const imagePreview = document.querySelector('#image-preview');
 const imagePreviewImage = document.querySelector('#query-image-preview');
 const clearImageButton = document.querySelector('#clear-image');
+const generateButton = document.querySelector('#generate-button');
+const generationSeed = document.querySelector('#generation-seed');
+const generationForm = document.querySelector('#generation-form');
+const generationCaptionInput = document.querySelector('#generation-caption');
+const generationTopKSelect = document.querySelector('#generation-top-k');
+const generationResults = document.querySelector('#generation-results');
+const generationSummary = document.querySelector('#generation-summary');
+const generationSummaryTableBody = document.querySelector('#generation-summary-table-body');
+const experimentTabs = document.querySelectorAll('.experiment-tab');
+const retrievalPanel = document.querySelector('#retrieval-panel');
+const generationPanel = document.querySelector('#generation-panel');
 
 let queryMode = 'caption';
 let selectedImageFile = null;
@@ -117,12 +128,14 @@ async function loadConfig() {
   if (!response.ok) throw new Error('Could not load saved-index configuration.');
   const config = await response.json();
 
-  for (let value = 1; value <= config.maximum_top_k; value += 1) {
-    const option = document.createElement('option');
-    option.value = String(value);
-    option.textContent = String(value);
-    option.selected = value === config.default_top_k;
-    topKSelect.append(option);
+  for (const select of [topKSelect, generationTopKSelect]) {
+    for (let value = 1; value <= config.maximum_top_k; value += 1) {
+      const option = document.createElement('option');
+      option.value = String(value);
+      option.textContent = String(value);
+      option.selected = value === config.default_top_k;
+      select.append(option);
+    }
   }
   document.querySelector('#corpus-size').textContent = `${config.indexed_images.toLocaleString()} images`;
   document.querySelector('#embedding-model').textContent = config.model.split('/').at(-1);
@@ -235,6 +248,135 @@ function setQueryMode(mode) {
   searchButton.textContent = imageSelected ? 'Compare image' : 'Compare indexes';
 }
 
+function setExperiment(experiment) {
+  const showingGeneration = experiment === 'generation';
+  retrievalPanel.hidden = showingGeneration;
+  generationPanel.hidden = !showingGeneration;
+  experimentTabs.forEach((button) => {
+    button.classList.toggle('active', button.dataset.experiment === experiment);
+  });
+  status.textContent = showingGeneration
+    ? 'Enter a caption to compare generated images across indexes.'
+    : 'Enter a caption to begin.';
+}
+
+function renderGeneration(records) {
+  generationSummaryTableBody.replaceChildren(...records.map((record) => {
+    const row = document.createElement('tr');
+    const judgment = record.judgment;
+    const cells = [
+      record.index_family,
+      judgment ? `${judgment.query_fidelity}/5` : '—',
+      judgment ? `${judgment.attribute_relation_fidelity}/5` : '—',
+      judgment ? `${judgment.visual_coherence}/5` : '—',
+      record.generation_latency_ms == null
+        ? '—'
+        : `${Number(record.generation_latency_ms).toFixed(0)} ms`,
+      record.error ? 'Failed' : judgment ? 'Judged' : 'Generated',
+    ];
+    for (const value of cells) {
+      const cell = document.createElement('td');
+      cell.textContent = value;
+      row.append(cell);
+    }
+    return row;
+  }));
+  generationResults.className = 'generation-grid';
+  generationResults.replaceChildren(...records.map((record) => {
+    const card = document.createElement('article');
+    card.className = 'generation-card';
+
+    const heading = document.createElement('h3');
+    heading.textContent = record.index_family;
+    card.append(heading);
+
+    if (record.image_url) {
+      const image = document.createElement('img');
+      image.src = record.image_url;
+      image.alt = `Generated result from ${record.index_family}`;
+      card.append(image);
+    } else {
+      const error = document.createElement('p');
+      error.className = 'generation-error';
+      error.textContent = record.error || 'Generation failed.';
+      card.append(error);
+    }
+
+    const judgment = record.judgment;
+    const scores = document.createElement('p');
+    scores.className = 'generation-scores';
+    scores.textContent = judgment
+      ? `Query ${judgment.query_fidelity}/5 · Attributes ${judgment.attribute_relation_fidelity}/5 · Coherence ${judgment.visual_coherence}/5`
+      : 'Not judged';
+    card.append(scores);
+
+    const latency = document.createElement('p');
+    latency.textContent = record.generation_latency_ms == null
+      ? ''
+      : `Generation: ${Number(record.generation_latency_ms).toFixed(0)} ms`;
+    card.append(latency);
+
+    if (judgment) {
+      const reason = document.createElement('p');
+      reason.textContent = judgment.overall_reason;
+      card.append(reason);
+      if (judgment.contradictions?.length) {
+        const contradictions = document.createElement('p');
+        contradictions.className = 'generation-error';
+        contradictions.textContent = `Contradictions: ${judgment.contradictions.join('; ')}`;
+        card.append(contradictions);
+      }
+    }
+
+    const captionsHeading = document.createElement('p');
+    captionsHeading.className = 'retrieved-captions-heading';
+    captionsHeading.textContent = `Retrieved captions (${record.retrieved_captions.length})`;
+    card.append(captionsHeading);
+    const list = document.createElement('ol');
+    for (const retrieved of record.retrieved_captions) {
+      const item = document.createElement('li');
+      item.textContent = retrieved.text;
+      list.append(item);
+    }
+    list.className = 'retrieved-captions-list';
+    card.append(list);
+    return card;
+  }));
+}
+
+async function generateImages() {
+  const caption = generationCaptionInput.value.trim();
+  if (!caption) {
+    status.textContent = 'Enter a caption first.';
+    return;
+  }
+  const topK = Number(generationTopKSelect.value);
+  const seed = Number(generationSeed.value || 17);
+  generateButton.disabled = true;
+  generationSummary.textContent = 'Generating five images…';
+  status.textContent = 'Retrieving captions and running local diffusion generation…';
+  try {
+    const parameters = new URLSearchParams({
+      caption,
+      top_k: String(topK),
+      seed: String(seed),
+    });
+    const response = await fetch(`/api/comparison/generate?${parameters}`, { method: 'POST' });
+    if (!response.ok) throw new Error('Generation failed. Check the server output.');
+    const payload = await response.json();
+    renderGeneration(payload.results);
+    generationSummary.textContent = `${payload.results.length} index results`;
+    status.textContent = payload.judge?.enabled
+      ? 'Generation and VLM judgment complete.'
+      : 'Generation complete. Add OPENAI_API_KEY to enable judging.';
+  } catch (error) {
+    generationSummary.textContent = 'Generation failed.';
+    status.textContent = error.message;
+  } finally {
+    generateButton.disabled = false;
+  }
+}
+
 function clearImage() {
   selectedImageFile = null;
   imageInput.value = '';
@@ -254,6 +396,7 @@ document.querySelectorAll('[data-caption]').forEach((button) => {
   button.addEventListener('click', () => {
     setQueryMode('caption');
     captionInput.value = button.dataset.caption;
+    generationCaptionInput.value = button.dataset.caption;
     captionInput.focus();
   });
 });
@@ -272,6 +415,13 @@ imageInput.addEventListener('change', () => {
 });
 
 clearImageButton.addEventListener('click', clearImage);
+experimentTabs.forEach((button) => {
+  button.addEventListener('click', () => setExperiment(button.dataset.experiment));
+});
+generationForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  generateImages();
+});
 form.addEventListener('submit', search);
 
 loadConfig()

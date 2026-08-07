@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from typing import Literal, Protocol
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 try:
     from openai import AsyncOpenAI, OpenAI
@@ -49,6 +49,20 @@ class FailureAuditResponse(BaseModel):
         'other',
     ]
     reason: str = Field(min_length=1, max_length=400)
+
+
+class GenerationJudgment(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+
+    query_fidelity: int = Field(ge=1, le=5)
+    query_fidelity_reason: str = Field(min_length=1, max_length=600)
+    attribute_relation_fidelity: int = Field(ge=1, le=5)
+    attribute_relation_fidelity_reason: str = Field(min_length=1, max_length=600)
+    visual_coherence: int = Field(ge=1, le=5)
+    visual_coherence_reason: str = Field(min_length=1, max_length=600)
+    unsupported_details: list[str] = Field(default_factory=list, max_length=20)
+    contradictions: list[str] = Field(default_factory=list, max_length=20)
+    overall_reason: str = Field(min_length=1, max_length=600)
 
 
 class SemanticJudge(Protocol):
@@ -428,6 +442,44 @@ class OpenAISemanticJudge:
         if len(parsed.judgments) != 1 or parsed.judgments[0].rank != 1:
             raise RuntimeError('semantic judge must return exactly one rank-1 judgment')
         return merge_judgments(ranked_results, parsed.judgments)
+
+    def judge_generated_image(
+        self,
+        query: str,
+        image_path: str | Path,
+    ) -> dict[str, object]:
+        instructions = [
+            'Judge the generated image against the original query caption.',
+            'Inspect the image pixels. Do not compare it to any source image.',
+            'Do not use filenames, model names, or metadata.',
+            'Use scores from 1 to 5:',
+            '1 = clearly fails, 2 = mostly wrong, 3 = partially correct,',
+            '4 = mostly correct, 5 = strongly correct.',
+            'Score query fidelity, attribute/relation fidelity, and visual coherence separately.',
+            'List concrete unsupported details and contradictions.',
+            'Return only the requested structured response.',
+        ]
+        content: list[dict[str, object]] = [
+            {'type': 'input_text', 'text': '\n'.join(instructions)},
+            {'type': 'input_text', 'text': f'Original query caption: {query}'},
+            {'type': 'input_image', 'image_url': _image_data_url(Path(image_path))},
+        ]
+        response, parsed = _request_structured(
+            self.client.responses,  # type: ignore[attr-defined]
+            model=self.model,
+            input_payload=[{'role': 'user', 'content': content}],
+            max_output_tokens=2000,
+            response_model=GenerationJudgment,
+        )
+        if getattr(response, 'status', None) == 'incomplete':
+            _, parsed = _request_structured(
+                self.client.responses,  # type: ignore[attr-defined]
+                model=self.model,
+                input_payload=[{'role': 'user', 'content': content}],
+                max_output_tokens=4000,
+                response_model=GenerationJudgment,
+            )
+        return parsed.model_dump()
 
 
 def build_semantic_judge(model: str | None = None) -> SemanticJudge | None:
