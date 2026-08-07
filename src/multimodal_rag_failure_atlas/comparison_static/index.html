@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Compare semantic image retrieval across five FAISS index families.">
+  <title>FAISS Retrieval Observatory</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">Phase 3 · FAISS index comparison</p>
+        <h1>One caption. Five indexes.</h1>
+        <p class="hero-copy">Compare retrieval quality, speed, storage, and compression using the same CLIP query and the same multimodal judge.</p>
+      </div>
+      <a id="report-link" class="report-link disabled" href="#" target="_blank" rel="noopener">Open Q100 report</a>
+    </header>
+
+    <form id="search-form" class="query-panel">
+      <label>
+        <span>Caption query</span>
+        <input id="caption" type="search" placeholder="Try: A person holding an umbrella in the rain" autocomplete="off" required>
+      </label>
+      <label class="top-k-field">
+        <span>Top K</span>
+        <select id="top-k"></select>
+      </label>
+      <button id="search-button" type="submit">Compare indexes</button>
+    </form>
+
+    <div class="samples" aria-label="Sample queries">
+      <button type="button" data-caption="A dog running through grass">Dog running</button>
+      <button type="button" data-caption="A person holding an umbrella in the rain">Umbrella</button>
+      <button type="button" data-caption="A man holding a tennis racket">Tennis</button>
+      <button type="button" data-caption="Several sandwiches in a display case">Sandwich display</button>
+    </div>
+
+    <section class="system-strip" aria-label="System configuration">
+      <div><span>Corpus</span><strong id="corpus-size">—</strong></div>
+      <div><span>Embedding</span><strong id="embedding-model">—</strong></div>
+      <div><span>Indexes</span><strong id="index-count">—</strong></div>
+      <div><span>Judge</span><strong id="judge-model">—</strong></div>
+    </section>
+
+    <div id="status" class="status" role="status">Enter a caption to begin.</div>
+
+    <section class="comparison-section" aria-labelledby="comparison-title">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">Live comparison</p>
+          <h2 id="comparison-title">Retrieved images by index</h2>
+        </div>
+        <p id="query-summary">No query yet.</p>
+      </div>
+      <div id="comparison" class="empty-state">
+        <h3>Nothing retrieved yet</h3>
+        <p>The five columns will show Flat, IVF-Flat, PQ, OPQ, and IVF-PQ results for exactly the same caption.</p>
+      </div>
+    </section>
+  </main>
+
+  <template id="index-template">
+    <article class="index-column">
+      <header class="index-header">
+        <p class="index-name"></p>
+        <div class="quality-score">
+          <strong class="relevant-score">—</strong>
+          <span>relevant</span>
+        </div>
+        <dl>
+          <div><dt>nDCG</dt><dd class="ndcg">—</dd></div>
+          <div><dt>Latency</dt><dd class="latency">—</dd></div>
+          <div><dt>Storage</dt><dd class="storage">—</dd></div>
+          <div><dt>Compression</dt><dd class="compression">—</dd></div>
+        </dl>
+      </header>
+      <div class="index-results"></div>
+    </article>
+  </template>
+
+  <template id="result-template">
+    <article class="result-card">
+      <div class="image-frame">
+        <img class="result-image" alt="">
+        <span class="rank"></span>
+        <span class="similarity"></span>
+        <span class="grade"></span>
+      </div>
+      <div class="result-copy">
+        <p class="file-name"></p>
+        <p class="source-caption"></p>
+        <p class="reason"></p>
+        <details>
+          <summary>COCO captions <span class="caption-count"></span></summary>
+          <ol></ol>
+        </details>
+      </div>
+    </article>
+  </template>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>
