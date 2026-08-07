@@ -6,7 +6,7 @@ The experiment uses 5,000 COCO `val2017` images and normalized CLIP embeddings. 
 
 `Flat` · `IVF-Flat` · `PQ` · `OPQ` · `IVF-PQ`
 
-For each index, the project measures semantic retrieval quality with a multimodal LLM judge, plus latency, index size, bytes per vector, and compression. A local web UI shows the five results side-by-side for one caption.
+For each index, the project measures semantic retrieval quality with a multimodal LLM judge, plus latency, index size, bytes per vector, and compression. A local web UI supports both caption queries and uploaded-image queries, showing the five results side-by-side.
 
 ## Current result
 
@@ -66,7 +66,7 @@ uv run --extra cu130 mmra build-query-manifest
 uv run --extra cu130 mmra compare-web
 ```
 
-Enter a caption. The UI retrieves Top-K images from every index, displays each index as a separate row, and then judges the unique retrieved images.
+Enter a caption or switch to Image mode and upload a JPEG, PNG, or WebP. The UI retrieves Top-K images from every index, displays each index as a separate row, and then judges the unique retrieved images.
 
 ### 6. Reproduce the benchmark
 
@@ -97,7 +97,7 @@ This is currently a multimodal retrieval evaluation project, not a production ch
 
 > How much retrieval quality do we lose when we trade exact search for speed or compression?
 
-The next extension is image-upload retrieval, followed by retrieval-conditioned generation and video retrieval.
+The next extension is retrieval-conditioned generation, followed by video retrieval.
 
 ## License
 

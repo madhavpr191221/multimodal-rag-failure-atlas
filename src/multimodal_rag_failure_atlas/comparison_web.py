@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import io
 import json
 import time
 import webbrowser
@@ -12,9 +14,10 @@ import numpy as np
 import torch
 import torch.nn.functional as functional
 import uvicorn
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from PIL import Image, UnidentifiedImageError
 from torch import Tensor
 
 from multimodal_rag_failure_atlas.experiment import (
@@ -39,6 +42,8 @@ STATIC_DIRECTORY = Path(__file__).with_name('comparison_static')
 DEFAULT_EVALUATION_REPORT = Path(
     'outputs/phase3/scaled-retrieval-evaluation/q100/report.html'
 )
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+SUPPORTED_IMAGE_TYPES = {'image/jpeg', 'image/png', 'image/webp'}
 
 
 class SavedIndexComparison:
@@ -49,6 +54,7 @@ class SavedIndexComparison:
         model_name: str = DEFAULT_MODEL,
         device: str = 'auto',
         text_encoder: Callable[[str], np.ndarray] | None = None,
+        image_encoder: Callable[[bytes], np.ndarray] | None = None,
     ) -> None:
         build_summary = json.loads(
             Path(build_summary_path).read_text(encoding='utf-8')
@@ -81,10 +87,19 @@ class SavedIndexComparison:
             str(row.file_name): Path(str(row.path))
             for row in self.bundles['flat'].items.itertuples(index=False)
         }
-        self._text_encoder = text_encoder or self._load_text_encoder(device)
+        self._text_encoder = text_encoder
+        self._image_encoder = image_encoder
+        if self._text_encoder is None or self._image_encoder is None:
+            self._processor, self._model, self._torch_device = self._load_clip_model(
+                device
+            )
+        if self._text_encoder is None:
+            self._text_encoder = self._build_text_encoder()
+        if self._image_encoder is None:
+            self._image_encoder = self._build_image_encoder()
         self._warmed = False
 
-    def _load_text_encoder(self, device: str) -> Callable[[str], np.ndarray]:
+    def _load_clip_model(self, device: str) -> tuple[object, object, torch.device]:
         if device == 'auto':
             device = 'cuda' if torch.cuda.is_available() else 'cpu'
         torch_device = torch.device(device)
@@ -96,21 +111,44 @@ class SavedIndexComparison:
             torch_device
         )
         model.eval()
+        return processor, model, torch_device
 
+    def _build_text_encoder(self) -> Callable[[str], np.ndarray]:
         def encode(caption: str) -> np.ndarray:
-            inputs = processor(
+            inputs = self._processor(
                 text=[caption],
                 padding=True,
                 truncation=True,
                 return_tensors='pt',
             )
             tensor_inputs = {
-                name: value.to(torch_device)
+                name: value.to(self._torch_device)
                 for name, value in inputs.items()
                 if isinstance(value, Tensor)
             }
             with torch.inference_mode():
-                output = model.get_text_features(**tensor_inputs)
+                output = self._model.get_text_features(**tensor_inputs)
+            vector = functional.normalize(
+                _feature_tensor(output).float(), dim=-1
+            )
+            return vector.cpu().numpy().astype(np.float32, copy=False)
+
+        return encode
+
+    def _build_image_encoder(self) -> Callable[[bytes], np.ndarray]:
+        def encode(image_bytes: bytes) -> np.ndarray:
+            try:
+                image = Image.open(io.BytesIO(image_bytes)).convert('RGB')
+            except (UnidentifiedImageError, OSError) as error:
+                raise ValueError('uploaded file is not a readable image') from error
+            inputs = self._processor(images=image, return_tensors='pt')
+            tensor_inputs = {
+                name: value.to(self._torch_device)
+                for name, value in inputs.items()
+                if isinstance(value, Tensor)
+            }
+            with torch.inference_mode():
+                output = self._model.get_image_features(**tensor_inputs)
             vector = functional.normalize(
                 _feature_tensor(output).float(), dim=-1
             )
@@ -135,8 +173,12 @@ class SavedIndexComparison:
             for family in self.index_families
         ]
 
-    def search(self, caption: str, *, top_k: int = 5) -> list[dict[str, object]]:
-        query_vector = self._text_encoder(caption)
+    def _search_vector(
+        self,
+        query_vector: np.ndarray,
+        *,
+        top_k: int,
+    ) -> list[dict[str, object]]:
         if not self._warmed:
             for family in self.index_families:
                 search_index_bundle(
@@ -169,6 +211,17 @@ class SavedIndexComparison:
             )
         return runs
 
+    def search(self, caption: str, *, top_k: int = 5) -> list[dict[str, object]]:
+        return self._search_vector(self._text_encoder(caption), top_k=top_k)
+
+    def search_image(
+        self,
+        image_bytes: bytes,
+        *,
+        top_k: int = 5,
+    ) -> list[dict[str, object]]:
+        return self._search_vector(self._image_encoder(image_bytes), top_k=top_k)
+
 
 def _result_payload(result: dict[str, object]) -> dict[str, object]:
     captions = [str(caption) for caption in result.get('captions', [])]
@@ -184,6 +237,26 @@ def _result_payload(result: dict[str, object]) -> dict[str, object]:
         'semantic_label': result.get('semantic_label'),
         'semantic_reason': result.get('semantic_reason'),
     }
+
+
+async def _read_image_upload(upload: UploadFile) -> bytes:
+    if upload.content_type not in SUPPORTED_IMAGE_TYPES:
+        raise HTTPException(
+            status_code=415,
+            detail='upload a JPEG, PNG, or WebP image',
+        )
+    image_bytes = await upload.read(MAX_UPLOAD_BYTES + 1)
+    if len(image_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail='image upload must be 10 MiB or smaller',
+        )
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as image:
+            image.verify()
+    except (UnidentifiedImageError, OSError) as error:
+        raise HTTPException(status_code=400, detail='uploaded file is not a readable image') from error
+    return image_bytes
 
 
 def _run_payload(run: dict[str, object]) -> dict[str, object]:
@@ -206,12 +279,13 @@ def _semantic_summary(results: list[dict[str, object]]) -> dict[str, object]:
     summary.update(
         {
             'relevant': relevant_count,
+            'retrieved_results': len(results),
             'precision_at_k': (
-                relevant_count / judged_count if judged_count else None
+                relevant_count / len(results) if results else None
             ),
             'highly_relevant_precision_at_k': (
-                int(summary['highly_relevant']) / judged_count
-                if judged_count
+                int(summary['highly_relevant']) / len(results)
+                if results
                 else None
             ),
             'hit_at_k': relevant_count > 0 if judged_count else None,
@@ -273,6 +347,63 @@ async def _judge_runs(
     for run in runs:
         for result in run['results']:
             judgment = cache.get((caption, int(result['image_id']), model))
+            if judgment:
+                result.update(judgment)
+    return errors
+
+
+async def _judge_image_runs(
+    query_image: bytes,
+    query_mime_type: str,
+    runs: list[dict[str, object]],
+    semantic_judge: SemanticJudge,
+    cache: dict[tuple[str, int, str], dict[str, object]],
+    *,
+    concurrency: int = 10,
+) -> list[str]:
+    unique_results: dict[int, dict[str, object]] = {}
+    for run in runs:
+        for result in run['results']:
+            unique_results.setdefault(int(result['image_id']), result)
+
+    query_hash = hashlib.sha256(query_image).hexdigest()
+    model = str(getattr(semantic_judge, 'model', 'unknown'))
+    semaphore = asyncio.Semaphore(concurrency)
+    errors: list[str] = []
+
+    async def judge_one(image_id: int, result: dict[str, object]) -> None:
+        key = (f'image:{query_hash}', image_id, model)
+        if key in cache:
+            return
+        try:
+            async with semaphore:
+                judge_image_async = getattr(
+                    semantic_judge, 'judge_image_async', None
+                )
+                if not callable(judge_image_async):
+                    raise RuntimeError('judge does not support image queries')
+                judged = await judge_image_async(
+                    query_image,
+                    [{**result, 'rank': 1}],
+                    query_mime_type=query_mime_type,
+                )
+            if len(judged) != 1:
+                raise RuntimeError('judge returned the wrong number of results')
+            cache[key] = {
+                'semantic_grade': judged[0].get('semantic_grade'),
+                'semantic_label': judged[0].get('semantic_label'),
+                'semantic_reason': judged[0].get('semantic_reason'),
+            }
+        except Exception as error:  # pragma: no cover - external API behavior
+            errors.append(f'{image_id}: {error}')
+
+    await asyncio.gather(
+        *(judge_one(image_id, result) for image_id, result in unique_results.items())
+    )
+
+    for run in runs:
+        for result in run['results']:
+            judgment = cache.get((f'image:{query_hash}', int(result['image_id']), model))
             if judgment:
                 result.update(judgment)
     return errors
@@ -342,6 +473,57 @@ def create_comparison_app(
             payload_runs.append(payload)
         return {
             'query': caption,
+            'runs': payload_runs,
+            'judge': {
+                'enabled': semantic_judge is not None,
+                'model': getattr(semantic_judge, 'model', None),
+                'error_count': len(errors),
+                'errors': errors,
+            },
+        }
+
+    @app.post('/api/comparison/image-search')
+    async def image_search(
+        image: UploadFile = File(...),
+        top_k: int = Query(default=default_top_k, ge=1, le=10),
+    ) -> dict[str, object]:
+        image_bytes = await _read_image_upload(image)
+        runs = engine.search_image(image_bytes, top_k=top_k)
+        return {
+            'query_type': 'image',
+            'runs': [_run_payload(run) for run in runs],
+            'judge': {
+                'enabled': semantic_judge is not None,
+                'model': getattr(semantic_judge, 'model', None),
+                'error_count': 0,
+            },
+        }
+
+    @app.post('/api/comparison/image-judge')
+    async def image_judge(
+        image: UploadFile = File(...),
+        top_k: int = Query(default=default_top_k, ge=1, le=10),
+    ) -> dict[str, object]:
+        image_bytes = await _read_image_upload(image)
+        runs = engine.search_image(image_bytes, top_k=top_k)
+        errors: list[str] = []
+        if semantic_judge is not None:
+            errors = await _judge_image_runs(
+                image_bytes,
+                str(image.content_type),
+                runs,
+                semantic_judge,
+                judgment_cache,
+            )
+
+        payload_runs = []
+        for run in runs:
+            payload = _run_payload(run)
+            if semantic_judge is not None:
+                payload['semantic_summary'] = _semantic_summary(run['results'])
+            payload_runs.append(payload)
+        return {
+            'query_type': 'image',
             'runs': payload_runs,
             'judge': {
                 'enabled': semantic_judge is not None,

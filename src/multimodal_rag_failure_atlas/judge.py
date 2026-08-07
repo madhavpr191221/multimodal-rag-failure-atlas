@@ -76,6 +76,11 @@ def _image_data_url(path: Path) -> str:
     return f'data:{mime_type};base64,{encoded}'
 
 
+def _image_bytes_data_url(image_bytes: bytes, mime_type: str) -> str:
+    encoded = base64.b64encode(image_bytes).decode('ascii')
+    return f'data:{mime_type};base64,{encoded}'
+
+
 def _response_was_truncated(response: object) -> bool:
     if getattr(response, 'status', None) != 'incomplete':
         return False
@@ -279,6 +284,77 @@ class OpenAISemanticJudge:
         content: list[dict[str, object]] = [
             {'type': 'input_text', 'text': '\n'.join(instructions)},
             {'type': 'input_text', 'text': f'Query caption: {query}'},
+            {
+                'type': 'input_image',
+                'image_url': _image_data_url(Path(str(result['path']))),
+            },
+        ]
+
+        async def request_judgment(max_output_tokens: int) -> object:
+            return await self.async_client.responses.create(  # type: ignore[attr-defined]
+                model=self.model,
+                input=[{'role': 'user', 'content': content}],
+                max_output_tokens=max_output_tokens,
+                text={'format': {'type': 'json_object'}},
+            )
+
+        response = await request_judgment(1000)
+        raw = getattr(response, 'output_text', '')
+        if _response_was_truncated(response):
+            response = await request_judgment(2000)
+            raw = getattr(response, 'output_text', '')
+        if not raw:
+            raise RuntimeError('semantic judge did not return text')
+
+        try:
+            parsed = SemanticJudgmentResponse.model_validate_json(raw)
+        except ValidationError as first_error:
+            try:
+                payload = json.loads(raw)
+                if isinstance(payload, dict) and 'rank' in payload:
+                    payload = {'judgments': [payload]}
+                elif isinstance(payload, list):
+                    payload = {'judgments': payload}
+                parsed = SemanticJudgmentResponse.model_validate(payload)
+            except (json.JSONDecodeError, ValidationError) as error:
+                raise RuntimeError(
+                    f'could not parse semantic judge output: {first_error}'
+                ) from error
+
+        if len(parsed.judgments) != 1 or parsed.judgments[0].rank != 1:
+            raise RuntimeError('semantic judge must return exactly one rank-1 judgment')
+        return merge_judgments(ranked_results, parsed.judgments)
+
+    async def judge_image_async(
+        self,
+        query_image: bytes,
+        results: list[dict[str, object]],
+        *,
+        query_mime_type: str = 'image/jpeg',
+    ) -> list[dict[str, object]]:
+        if not results:
+            return []
+        if len(results) != 1:
+            raise ValueError('async semantic judging requires exactly one image per request')
+        if self.async_client is None:
+            raise RuntimeError('async OpenAI client is unavailable')
+
+        ranked_results = [{**results[0], 'rank': 1}]
+        result = ranked_results[0]
+        instructions = [
+            'Judge semantic visual similarity between a query image and a retrieved image.',
+            'Inspect both image pixels. Ignore filenames and similarity scores.',
+            'Use 2 for highly relevant, 1 for semantically close, and 0 for irrelevant.',
+            'Highly relevant means the images depict substantially similar objects, actions, or scene content.',
+            'Return one JSON judgment with rank, relevance_grade, label, and reason.',
+            'Keep the reason short and concrete.',
+        ]
+        content: list[dict[str, object]] = [
+            {'type': 'input_text', 'text': '\n'.join(instructions)},
+            {
+                'type': 'input_image',
+                'image_url': _image_bytes_data_url(query_image, query_mime_type),
+            },
             {
                 'type': 'input_image',
                 'image_url': _image_data_url(Path(str(result['path']))),
