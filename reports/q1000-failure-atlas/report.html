@@ -1,0 +1,846 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Index failure decomposition</title><style>
+:root{--paper:#f5f2eb;--card:#fff;--ink:#16211f;--muted:#65716d;--line:#ddd7cc;--accent:#a8432d}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font-family:Inter,system-ui,sans-serif}
+main{width:min(1500px,calc(100% - 28px));margin:auto;padding:38px 0 70px}h1{font-size:clamp(2rem,5vw,4rem);margin:.25rem 0}
+.intro{max-width:920px;color:var(--muted);line-height:1.6}section{margin-top:30px}.table-wrap{overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:18px}
+table{width:100%;border-collapse:collapse;min-width:900px}th,td{padding:14px;border-bottom:1px solid var(--line);text-align:right}th:first-child{text-align:left}
+thead th{color:var(--muted);font-size:.75rem;text-transform:uppercase}.cases{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.case{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px}.case header span{color:var(--accent);text-transform:uppercase;font-size:.75rem}
+.case h3{margin:.4rem 0 1rem}.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}figure{margin:0}figure img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;background:#ddd}
+figcaption{padding-top:5px;color:var(--muted)}.case p{line-height:1.5;color:var(--muted)}.definitions{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px;line-height:1.6}
+.warning{color:var(--accent)}@media(max-width:800px){.cases{grid-template-columns:1fr}}
+</style></head><body><main>
+<p>Phase 3 · index failure decomposition</p><h1>Why compressed indexes lose Flat neighbours</h1>
+<p class="intro">Measured over 1000 fixed caption queries. Flat supplies the exact top-5. Each approximate index contributes a top-50 candidate pool, which is reranked with original vectors. IVF indexes are also searched across all 128 lists. The VLM audit contains selected examples and is not a population estimate.</p>
+<section><h2>Recovery decomposition</h2><div class="table-wrap"><table><thead><tr><th>Index</th><th>Exact-neighbour recovery@5</th><th>Flat-neighbour coverage@50</th><th>Recovery after exact reranking</th><th>Reranking gain</th><th>Recovery after exhaustive IVF</th><th>Top-5 improvement from searching all IVF clusters</th></tr></thead><tbody><tr><th>flat</th>
+            <td>100.0%</td>
+            <td>100.0%</td>
+            <td>100.0%</td>
+            <td>0.0%</td>
+            <td>100.0%</td>
+            <td>0.0%</td></tr><tr><th>ivf-flat</th>
+            <td>99.0%</td>
+            <td>99.0%</td>
+            <td>99.0%</td>
+            <td>0.0%</td>
+            <td>100.0%</td>
+            <td>1.0%</td></tr><tr><th>pq</th>
+            <td>31.0%</td>
+            <td>83.2%</td>
+            <td>83.2%</td>
+            <td>52.2%</td>
+            <td>31.0%</td>
+            <td>0.0%</td></tr><tr><th>opq</th>
+            <td>41.7%</td>
+            <td>93.2%</td>
+            <td>93.2%</td>
+            <td>51.5%</td>
+            <td>41.7%</td>
+            <td>0.0%</td></tr><tr><th>ivf-pq</th>
+            <td>39.0%</td>
+            <td>88.9%</td>
+            <td>88.9%</td>
+            <td>49.9%</td>
+            <td>39.0%</td>
+            <td>0.0%</td></tr></tbody></table></div></section>
+<section><h2>Mechanical failure counts relative to Flat</h2><p class="intro">Flat top-5 is the reference. Every count below records a Flat neighbour that an approximate index failed to return in its own top-5.</p><div class="table-wrap"><table><thead><tr><th>Index</th><th>Routing omissions</th><th>Quantized rank displacement</th><th>Severe quantization displacement</th><th>Unexplained</th><th>Total lost neighbours</th></tr></thead><tbody><tr><th>flat</th>
+            <td>0</td>
+            <td>0</td>
+            <td>0</td>
+            <td>0</td><td>0</td></tr><tr><th>ivf-flat</th>
+            <td>48</td>
+            <td>0</td>
+            <td>0</td>
+            <td>0</td><td>48</td></tr><tr><th>pq</th>
+            <td>0</td>
+            <td>2611</td>
+            <td>841</td>
+            <td>0</td><td>3452</td></tr><tr><th>opq</th>
+            <td>0</td>
+            <td>2575</td>
+            <td>338</td>
+            <td>0</td><td>2913</td></tr><tr><th>ivf-pq</th>
+            <td>7</td>
+            <td>2494</td>
+            <td>547</td>
+            <td>0</td><td>3048</td></tr></tbody></table></div></section>
+<section class="definitions"><h2>Metric definitions in one line</h2>
+<p><strong>Exact-neighbour recovery</strong> — Flat top-5 images also found in the index top-5, divided by 5.</p>
+<p><strong>Flat-neighbour coverage</strong> — Flat top-5 images found anywhere in the index top-50, divided by 5.</p>
+<p><strong>Recovery after exact reranking</strong> — The index top-50 rescored with original vectors, then compared with Flat top-5.</p>
+<p><strong>Reranking gain</strong> — Recovery after exact reranking minus the index's original recovery.</p>
+<p><strong>Recovery after exhaustive IVF</strong> — Flat-neighbour recovery after searching all IVF clusters instead of the normal subset.</p>
+<p><strong>Routing gain</strong> — Exhaustive IVF recovery minus normal IVF recovery.</p>
+<p><strong>Routing omission</strong> — A Flat neighbour absent from normal IVF candidates but found when all IVF clusters are searched.</p>
+<p><strong>Quantized rank displacement</strong> — A Flat neighbour present in the approximate candidate pool but restored by exact reranking.</p>
+<p><strong>Severe quantization displacement</strong> — A Flat neighbour absent even from the approximate candidate pool.</p>
+<p><strong>Total lost neighbours</strong> — Flat top-5 neighbours missing from the index top-5.</p>
+<p><strong>Reconstruction error</strong> — Distance between each original vector and the vector reconstructed from its compressed code.</p>
+<p><strong>VLM grade</strong> — The VLM's visual match score for the approximate image: 2 high, 1 close, 0 irrelevant.</p>
+</section>
+<section><h2>Reconstruction error</h2><div class="table-wrap"><table><thead><tr><th>Index</th><th>Mean error</th><th>P95 error</th><th>Recovered-neighbour error</th><th>Lost-neighbour error</th></tr></thead><tbody><tr><th>pq</th>
+            <td>0.4783</td>
+            <td>0.5621</td>
+            <td>0.4631</td>
+            <td>0.4777</td></tr><tr><th>opq</th>
+            <td>0.4248</td>
+            <td>0.5083</td>
+            <td>0.4104</td>
+            <td>0.4206</td></tr><tr><th>ivf-pq</th>
+            <td>0.4113</td>
+            <td>0.5198</td>
+            <td>0.3923</td>
+            <td>0.4101</td></tr></tbody></table></div></section>
+<section><h2>VLM comparison audit</h2><div class="cases"><article class="case">
+            <header><span>pq</span>
+            <h3>A chubby bearded man holding an orange beverage.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000347254.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000400794.jpg" alt="">
+              <figcaption>pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> unexplained / object</p>
+            <p>Image A shows a chubby bearded man holding an orange drink; Image B shows a man eating food with no beverage.</p></article><article class="case">
+            <header><span>pq</span>
+            <h3>A road in the middle of a beautiful green forest</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000166509.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000314251.jpg" alt="">
+              <figcaption>pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> unexplained / context</p>
+            <p>Image A shows a quiet road through dense green forest; Image B is an urban tree-lined street with scooters and sidewalks, not a forest road.</p></article><article class="case">
+            <header><span>pq</span>
+            <h3>A person lying under a large black suitcase near a block wall.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000233370.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000168337.jpg" alt="">
+              <figcaption>pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / action</p>
+            <p>Image A shows a person lying under a large black suitcase by a block wall; Image B shows people standing near luggage outside a building.</p></article><article class="case">
+            <header><span>pq</span>
+            <h3>A person holding up a cell phone by a lit candle.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000300039.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000209753.jpg" alt="">
+              <figcaption>pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / object</p>
+            <p>Image A shows a phone held near a lit candle; Image B has a person with a phone but no candle.</p></article><article class="case">
+            <header><span>pq</span>
+            <h3>A bowl of vegetable and rice soup with a spoon in it.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000523175.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000061658.jpg" alt="">
+              <figcaption>pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / object</p>
+            <p>Image A matches a bowl of vegetable/rice soup with a spoon; Image B shows plain broccoli/cauliflower, no soup or spoon.</p></article><article class="case">
+            <header><span>pq</span>
+            <h3>The London eye stands overlooking the Thames river, various buildings, and Big Ben.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000506004.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000331317.jpg" alt="">
+              <figcaption>pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / object</p>
+            <p>Image A shows London Eye, Thames, and Big Ben; Image B is an unrelated clock/building interior.</p></article><article class="case">
+            <header><span>pq</span>
+            <h3>Suitcase with stickers outside on table in city.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000312421.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000568147.jpg" alt="">
+              <figcaption>pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / object</p>
+            <p>Image A shows a stickered suitcase on an outdoor table; Image B is a parking meter with no suitcase or table.</p></article><article class="case">
+            <header><span>pq</span>
+            <h3>a cow in a field standing in the shade of a tree</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000512648.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000222863.jpg" alt="">
+              <figcaption>pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> minor ·
+            <strong>Type:</strong> unexplained / context</p>
+            <p>Image A clearly shows a cow in a grassy field under a tree; Image B has a cow in shade but the field/tree context is less clear.</p></article><article class="case">
+            <header><span>pq</span>
+            <h3>Wood paneled walls with electronic type games nearby.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000120584.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000395701.jpg" alt="">
+              <figcaption>pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> severe_quantization_displacement / context</p>
+            <p>Image A clearly shows wood-paneled walls and arcade/electronic game machines; Image B is a living room with orange walls and no games.</p></article><article class="case">
+            <header><span>pq</span>
+            <h3>A dog that is sniffing a baseball bat.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000292330.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000474078.jpg" alt="">
+              <figcaption>pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / object</p>
+            <p>Image A shows a dog sniffing a baseball bat; Image B lacks the dog and sniffing action.</p></article><article class="case">
+            <header><span>pq</span>
+            <h3>A man and woman sitting on a couch playing a game.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000319100.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000455937.jpg" alt="">
+              <figcaption>pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / count</p>
+            <p>Image A shows a man and woman on a couch with controllers; Image B has only one man playing a game, not the pair on a couch.</p></article><article class="case">
+            <header><span>pq</span>
+            <h3>Three buffalo grazing on the side of the road.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000125072.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000165500.jpg" alt="">
+              <figcaption>pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> approximate ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / count</p>
+            <p>Image B shows three buffalo-like animals grazing by a road; Image A has more than three cattle-like animals.</p></article><article class="case">
+            <header><span>pq</span>
+            <h3>The ocean sits near a sidewalk and viewing contraption.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000293474.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000164115.jpg" alt="">
+              <figcaption>pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> approximate ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> severe_quantization_displacement / object</p>
+            <p>Image B at least shows a sidewalk in a coastal-looking area, while Image A is just a hydrant by a storefront with no ocean or viewing device.</p></article><article class="case">
+            <header><span>pq</span>
+            <h3>A man with a tennis racket on a court.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000193743.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000033368.jpg" alt="">
+              <figcaption>pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> tie ·
+            <strong>Severity:</strong> harmless ·
+            <strong>Type:</strong> unexplained / other</p>
+            <p>Both show a man holding a tennis racket on a tennis court.</p></article><article class="case">
+            <header><span>pq</span>
+            <h3>A surfer is on his board cutting through the waves.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000052507.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000364126.jpg" alt="">
+              <figcaption>pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> approximate ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> severe_quantization_displacement / action</p>
+            <p>Image B shows a surfer riding a board through a wave; Image A shows him carrying the board while walking.</p></article><article class="case">
+            <header><span>pq</span>
+            <h3>A man performs a skateboarding trip on a pink half-pipe.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000473118.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000007977.jpg" alt="">
+              <figcaption>pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / context</p>
+            <p>A shows a skateboarder on a pinkish ramp; B is on flat ground with no half-pipe.</p></article><article class="case">
+            <header><span>pq</span>
+            <h3>A young boy wearing his baseball uniform with his bat in his hands</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000427077.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000491464.jpg" alt="">
+              <figcaption>pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> approximate ·
+            <strong>Severity:</strong> minor ·
+            <strong>Type:</strong> quantized_rank_displacement / attribute</p>
+            <p>Image B clearly shows a young boy in a baseball uniform holding a bat; Image A appears older/less childlike.</p></article><article class="case">
+            <header><span>pq</span>
+            <h3>Two elephants in a field rubbing their trunks on each other.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000024919.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000201025.jpg" alt="">
+              <figcaption>pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> unexplained / action</p>
+            <p>Image A shows two elephants in a field with trunks touching; Image B is wooded and trunks are not rubbing.</p></article><article class="case">
+            <header><span>pq</span>
+            <h3>A  refrigerator standing in front of some cabinets.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000349837.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000073326.jpg" alt="">
+              <figcaption>pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> approximate ·
+            <strong>Severity:</strong> minor ·
+            <strong>Type:</strong> quantized_rank_displacement / relation</p>
+            <p>Image B shows a refrigerator in a kitchen with cabinets nearby; Image A lacks cabinets and has multiple fridges.</p></article><article class="case">
+            <header><span>pq</span>
+            <h3>Blurry photo of a young man playing a video game.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000096493.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000454067.jpg" alt="">
+              <figcaption>pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> minor ·
+            <strong>Type:</strong> quantized_rank_displacement / attribute</p>
+            <p>Flat better matches blurry young person with controller; approximate shows a clearer adult scene with game context but less caption fit.</p></article><article class="case">
+            <header><span>opq</span>
+            <h3>A lady her children with a kite on the beach</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000288430.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000057760.jpg" alt="">
+              <figcaption>opq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> unexplained / object</p>
+            <p>A clearly shows children with a kite on a beach; B only has distant people and a tiny kite, with no clear lady or children.</p></article><article class="case">
+            <header><span>opq</span>
+            <h3>A chubby bearded man holding an orange beverage.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000347254.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000231125.jpg" alt="">
+              <figcaption>opq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> severe_quantization_displacement / object</p>
+            <p>Image A matches the bearded man holding an orange drink; Image B shows a food stall worker, no drink or bearded man.</p></article><article class="case">
+            <header><span>opq</span>
+            <h3>A road in the middle of a beautiful green forest</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000166509.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000140420.jpg" alt="">
+              <figcaption>opq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> approximate ·
+            <strong>Severity:</strong> minor ·
+            <strong>Type:</strong> unexplained / context</p>
+            <p>Both show a forest road, but B feels more like a lush green forest scene; A has distracting traffic lights and road infrastructure.</p></article><article class="case">
+            <header><span>opq</span>
+            <h3>A person lying under a large black suitcase near a block wall.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000233370.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000446703.jpg" alt="">
+              <figcaption>opq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> unexplained / object</p>
+            <p>Image A matches the person under a black suitcase by a block wall; Image B shows a teddy bear under furniture.</p></article><article class="case">
+            <header><span>opq</span>
+            <h3>A person holding up a cell phone by a lit candle.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000300039.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000209753.jpg" alt="">
+              <figcaption>opq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> unexplained / object</p>
+            <p>Image A shows a phone held near a lit candle; Image B has a person with a phone but no candle.</p></article><article class="case">
+            <header><span>opq</span>
+            <h3>The London eye stands overlooking the Thames river, various buildings, and Big Ben.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000506004.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000290179.jpg" alt="">
+              <figcaption>opq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / object</p>
+            <p>Image B shows Thames and Big Ben but lacks the London Eye, the main subject.</p></article><article class="case">
+            <header><span>opq</span>
+            <h3>Suitcase with stickers outside on table in city.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000312421.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000021465.jpg" alt="">
+              <figcaption>opq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / object</p>
+            <p>Image A shows a stickered suitcase on an outdoor city table; Image B lacks the suitcase and city context.</p></article><article class="case">
+            <header><span>opq</span>
+            <h3>a cow in a field standing in the shade of a tree</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000512648.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000491613.jpg" alt="">
+              <figcaption>opq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> unexplained / object</p>
+            <p>Image A matches cow under a tree in a field; Image B shows a zebra, not a cow.</p></article><article class="case">
+            <header><span>opq</span>
+            <h3>Wood paneled walls with electronic type games nearby.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000120584.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000458410.jpg" alt="">
+              <figcaption>opq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> unexplained / object</p>
+            <p>Image A shows wood-paneled walls and visible electronic game machines; Image B has wood paneling but no type/electronic games.</p></article><article class="case">
+            <header><span>opq</span>
+            <h3>A dog that is sniffing a baseball bat.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000292330.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000369541.jpg" alt="">
+              <figcaption>opq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> unexplained / object</p>
+            <p>Image A shows a dog sniffing a baseball bat; Image B shows a dog with a frisbee, not a bat.</p></article><article class="case">
+            <header><span>opq</span>
+            <h3>A young boy sittingon a toilette seat in a bathroom.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000003156.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000286907.jpg" alt="">
+              <figcaption>opq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / object</p>
+            <p>Image B shows an empty bathroom toilet, missing the young boy sitting on it; Image A matches much better.</p></article><article class="case">
+            <header><span>opq</span>
+            <h3>Several players playing together during a baseball game.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000231508.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000377588.jpg" alt="">
+              <figcaption>opq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> approximate ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / count</p>
+            <p>Image B shows several baseball players actively in a game, while Image A mainly shows a single pitcher with spectators.</p></article><article class="case">
+            <header><span>opq</span>
+            <h3>A train on train tracks with a person in the foreground.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000100274.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000364587.jpg" alt="">
+              <figcaption>opq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> tie ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / object</p>
+            <p>Both show trains on tracks but no clear person in the foreground.</p></article><article class="case">
+            <header><span>opq</span>
+            <h3>a nice couple cutting the cake besides many people</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000350679.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000363207.jpg" alt="">
+              <figcaption>opq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> unexplained / action</p>
+            <p>Image A shows the couple cutting the cake; Image B has a couple by a cake but no cutting action.</p></article><article class="case">
+            <header><span>opq</span>
+            <h3>A close up look into a box filled with pastries.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000383337.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000260470.jpg" alt="">
+              <figcaption>opq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> unexplained / object</p>
+            <p>Image A shows pastries inside an open box; Image B shows a bakery display case, not a box.</p></article><article class="case">
+            <header><span>opq</span>
+            <h3>A man riding a horse on an open plane.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000224119.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000090631.jpg" alt="">
+              <figcaption>opq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> tie ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / object</p>
+            <p>Neither image shows a man riding a horse on an open plain; both depict aircraft-related scenes.</p></article><article class="case">
+            <header><span>opq</span>
+            <h3>a man in the air standing above the skateboard</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000473118.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000007977.jpg" alt="">
+              <figcaption>opq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / action</p>
+            <p>Image A shows an airborne skateboard trick; Image B has the man riding on the ground, not in the air.</p></article><article class="case">
+            <header><span>opq</span>
+            <h3>Blurry photo of a young man playing a video game.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000096493.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000454067.jpg" alt="">
+              <figcaption>opq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> approximate ·
+            <strong>Severity:</strong> minor ·
+            <strong>Type:</strong> quantized_rank_displacement / context</p>
+            <p>B shows a game on TV and controller; A only shows a boy holding a remote-like device.</p></article><article class="case">
+            <header><span>opq</span>
+            <h3>There is a sign in front of a brick house.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000042888.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000571008.jpg" alt="">
+              <figcaption>opq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / context</p>
+            <p>Image A shows a sign with a brick house/building behind it; Image B only shows street signs with no brick house.</p></article><article class="case">
+            <header><span>opq</span>
+            <h3>A waffle with syrup, a scoop of ice cream, and sliced strawberries and bananas on a plate.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000128658.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000479448.jpg" alt="">
+              <figcaption>opq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> unexplained / object</p>
+            <p>Image B lacks the scoop of ice cream and only has a whole strawberry, while Image A matches all toppings.</p></article><article class="case">
+            <header><span>ivf-pq</span>
+            <h3>A deli display case with sandwiches and strawberries.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000393014.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000231125.jpg" alt="">
+              <figcaption>ivf-pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> unexplained / object</p>
+            <p>Image A shows sandwiches and strawberries in a deli case; Image B shows a bakery stall with dough balls and no strawberries.</p></article><article class="case">
+            <header><span>ivf-pq</span>
+            <h3>A lady her children with a kite on the beach</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000288430.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000494759.jpg" alt="">
+              <figcaption>ivf-pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / object</p>
+            <p>Image A shows children and a person with a kite on a beach; Image B has a kite and beach but no clear lady or children.</p></article><article class="case">
+            <header><span>ivf-pq</span>
+            <h3>A chubby bearded man holding an orange beverage.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000347254.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000063047.jpg" alt="">
+              <figcaption>ivf-pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> unexplained / object</p>
+            <p>Image A matches a chubby bearded man holding an orange drink; Image B shows a bearded man holding food/items, not an orange beverage.</p></article><article class="case">
+            <header><span>ivf-pq</span>
+            <h3>A road in the middle of a beautiful green forest</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000166509.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000356169.jpg" alt="">
+              <figcaption>ivf-pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / context</p>
+            <p>Image A shows a road surrounded by dense green forest; Image B is a suburban street with houses and only some trees.</p></article><article class="case">
+            <header><span>ivf-pq</span>
+            <h3>A person holding up a cell phone by a lit candle.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000300039.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000433980.jpg" alt="">
+              <figcaption>ivf-pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> unexplained / object</p>
+            <p>Image A shows a phone held near a lit candle; Image B shows a person with a phone but no visible candle.</p></article><article class="case">
+            <header><span>ivf-pq</span>
+            <h3>A bowl of vegetable and rice soup with a spoon in it.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000523175.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000157390.jpg" alt="">
+              <figcaption>ivf-pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> unexplained / object</p>
+            <p>Image A shows soup in a bowl with a spoon; Image B is just carrots and broccoli with no soup, rice, or spoon.</p></article><article class="case">
+            <header><span>ivf-pq</span>
+            <h3>The London eye stands overlooking the Thames river, various buildings, and Big Ben.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000506004.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000544306.jpg" alt="">
+              <figcaption>ivf-pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / object</p>
+            <p>Image A shows the London Eye, Thames, buildings, and Big Ben; Image B only shows Big Ben and misses the main scene.</p></article><article class="case">
+            <header><span>ivf-pq</span>
+            <h3>Suitcase with stickers outside on table in city.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000312421.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000329041.jpg" alt="">
+              <figcaption>ivf-pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / relation</p>
+            <p>A shows a stickered suitcase on a table outdoors; B shows stacked luggage on the ground, not on a table.</p></article><article class="case">
+            <header><span>ivf-pq</span>
+            <h3>Wood paneled walls with electronic type games nearby.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000120584.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000568710.jpg" alt="">
+              <figcaption>ivf-pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> unexplained / context</p>
+            <p>Image A shows wood-paneled walls and arcade/electronic games; Image B is a living room without those elements.</p></article><article class="case">
+            <header><span>ivf-pq</span>
+            <h3>A dog that is sniffing a baseball bat.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000292330.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000206831.jpg" alt="">
+              <figcaption>ivf-pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / object</p>
+            <p>Image A shows a dog sniffing a baseball bat; Image B has a dog biting a toy, no bat.</p></article><article class="case">
+            <header><span>ivf-pq</span>
+            <h3>A banana laying next to a plastic container with lid.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000290619.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000279769.jpg" alt="">
+              <figcaption>ivf-pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> unexplained / object</p>
+            <p>Image A shows a banana next to a lidded plastic container; Image B lacks the container.</p></article><article class="case">
+            <header><span>ivf-pq</span>
+            <h3>A dog is looking out the window of a yellow truck.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000126110.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000151962.jpg" alt="">
+              <figcaption>ivf-pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> unexplained / attribute</p>
+            <p>Image A shows a dog in a yellow truck window; Image B has a dog in a white vehicle/mirror, not a yellow truck.</p></article><article class="case">
+            <header><span>ivf-pq</span>
+            <h3>Several elephants walking together in a line near water.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000245915.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000119641.jpg" alt="">
+              <figcaption>ivf-pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> minor ·
+            <strong>Type:</strong> unexplained / relation</p>
+            <p>Image A shows a herd together in shallow water; Image B has elephants with riders and is less clearly in a line.</p></article><article class="case">
+            <header><span>ivf-pq</span>
+            <h3>A man sitting alone with his water bottle.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000190753.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000374052.jpg" alt="">
+              <figcaption>ivf-pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> approximate ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / count</p>
+            <p>Image B shows a lone seated man with a bottle nearby; Image A has several men together.</p></article><article class="case">
+            <header><span>ivf-pq</span>
+            <h3>Two people in a commercial kitchen making pizza.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000172396.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000512476.jpg" alt="">
+              <figcaption>ivf-pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> unexplained / object</p>
+            <p>Image A shows a pizza in an oven, while B lacks pizza; both miss the two people and commercial kitchen action.</p></article><article class="case">
+            <header><span>ivf-pq</span>
+            <h3>there&#x27;s a cow that has a Television on its side</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000180383.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000297085.jpg" alt="">
+              <figcaption>ivf-pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / object</p>
+            <p>Image A clearly shows a cow with a television embedded in its side; Image B shows a room with a TV but no cow.</p></article><article class="case">
+            <header><span>ivf-pq</span>
+            <h3>A guy and a pretty girl taking a picture in the mirror.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000164602.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000005060.jpg" alt="">
+              <figcaption>ivf-pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> unexplained / count</p>
+            <p>Image A shows a guy and girl taking a mirror selfie; Image B has only one guy and no girl.</p></article><article class="case">
+            <header><span>ivf-pq</span>
+            <h3>Parking lot full of different colored semi trucks.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000573943.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000100274.jpg" alt="">
+              <figcaption>ivf-pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / object</p>
+            <p>Image A shows a parking lot filled with many different colored semi trucks, while Image B is a rail yard with trains.</p></article><article class="case">
+            <header><span>ivf-pq</span>
+            <h3>People at the beach bringing their boat in.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000540932.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000154004.jpg" alt="">
+              <figcaption>ivf-pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> flat ·
+            <strong>Severity:</strong> major ·
+            <strong>Type:</strong> quantized_rank_displacement / object</p>
+            <p>Image A shows people in surf with a small boat; Image B shows beachgoers but no boat being brought in.</p></article><article class="case">
+            <header><span>ivf-pq</span>
+            <h3>A zebra standing in a grassy field by a woods.</h3></header>
+            <div class="pair">
+              <figure><img src="images/000000270244.jpg" alt="">
+              <figcaption>Flat top-1</figcaption></figure>
+              <figure><img src="images/000000552902.jpg" alt="">
+              <figcaption>ivf-pq top-1</figcaption></figure>
+            </div>
+            <p><strong>Preferred:</strong> tie ·
+            <strong>Severity:</strong> harmless ·
+            <strong>Type:</strong> unexplained / other</p>
+            <p>Both images show a zebra in a grassy field beside/near woods, matching the caption well.</p></article></div></section>
+<section class="definitions"><h2>How every quantity is measured</h2>
+<h3>Recovery decomposition</h3>
+<p><strong>Exact-neighbour recovery@5</strong> — Flat provides five reference images for each caption. We count how many of those same five appear in the index's first five results, divide by five, and average across all 1000 captions.</p>
+<p><strong>Flat-neighbour coverage@50</strong> — We count how many of Flat's five reference images appear anywhere in the index's first 50 results, divide by five, and average across captions. This tells us whether the correct candidates exist deeper in the list.</p>
+<p><strong>Recovery after exact reranking</strong> — We take the index's first 50 candidates, score them again using the original uncompressed vectors, and measure recovery@5 again. Higher recovery means compression found useful candidates but ordered them incorrectly.</p>
+<p><strong>Reranking gain</strong> — Recovery after exact reranking minus the original exact-neighbour recovery@5. For example, a gain of 50 percentage points means exact rescoring restored half of the five reference positions on average.</p>
+<p><strong>Recovery after exhaustive IVF</strong> — IVF normally searches 32 of its 128 clusters. Here it searches all 128 clusters, and we again count how many Flat top-5 images appear in the first 5 results.</p>
+<p><strong>Top-5 improvement from searching all IVF clusters</strong> — IVF places images into 128 groups. Normal search checks only 32 groups; the exhaustive search checks all 128. This number is the exhaustive top-5 recovery minus the normal top-5 recovery. A positive value means checking every group improved the first 5 results. Zero means it did not improve the first 5, although it may still have found useful images deeper in the top-50 list.</p>
+
+<h3>Mechanical failure counts</h3>
+<p>There are 5,000 Flat reference-neighbour positions in total: 1000 captions multiplied by 5 neighbours. Each Flat neighbour missing from an index's top-5 receives one label.</p>
+<p><strong>Routing omission</strong> — The missing Flat neighbour is absent from the normal top-50, but appears when IVF searches all 128 clusters. The normal 32-cluster search did not visit enough of the index.</p>
+<p><strong>Quantized rank displacement</strong> — The missing Flat neighbour is already present within the approximate top-50, and exact rescoring moves it back into the top-5. Compression changed its score enough to rank it too low.</p>
+<p><strong>Severe quantization displacement</strong> — The missing Flat neighbour is not found even within the approximate top-50. Compression pushed it deeper than position 50.</p>
+<p><strong>Unexplained</strong> — The neighbour is missing, but the previous rules do not identify a single cause.</p>
+<p><strong>Total lost neighbours</strong> — The number of Flat top-5 neighbour positions not reproduced by the index. It equals 5,000 minus the number recovered.</p>
+
+<h3>Reconstruction error</h3>
+<p><strong>Reconstruction error</strong> — For each of the 5,000 stored image vectors, FAISS reconstructs an approximate vector from its compressed code. We calculate the straight-line distance between the original and reconstructed vectors. Lower is better.</p>
+<p><strong>Mean error</strong> — The average reconstruction error across all 5,000 indexed images.</p>
+<p><strong>P95 error</strong> — Ninety-five percent of indexed images have reconstruction error at or below this value; only the worst five percent are higher.</p>
+<p><strong>Recovered-neighbour error</strong> — The average reconstruction error of Flat reference neighbours that the compressed index retained in its top-5.</p>
+<p><strong>Lost-neighbour error</strong> — The average reconstruction error of Flat reference neighbours that the compressed index did not retain in its top-5. If this is higher than recovered-neighbour error, heavily distorted vectors are lost more often.</p>
+
+<h3>VLM comparison audit</h3>
+<p><strong>Preferred</strong> — The VLM chooses whether the Flat top-1 image, approximate-index top-1 image, or both equally well match the caption.</p>
+<p><strong>Severity</strong> — Harmless means both images are acceptable; minor means the approximate image is somewhat worse; major means it misses an important part of the caption.</p>
+<p><strong>Type</strong> — The main visible difference: object, action, attribute, count, spatial relation, surrounding context, fine detail, or other.</p>
+<p><strong>Important:</strong> these 60 examples were deliberately selected from top-1 disagreements. Their percentages describe the audit examples only and must not be treated as failure rates over all 1000 captions.</p></section>
+</main></body></html>

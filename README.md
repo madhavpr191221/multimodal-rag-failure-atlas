@@ -40,7 +40,7 @@ OPQ does better than ordinary PQ: it keeps more Flat neighbours in the candidate
 
 The accompanying VLM audit contains 60 deliberately selected Flat-versus-approximate disagreements: 20 PQ, 20 OPQ, and 20 IVF-PQ cases. It is there to explain what the failures look like visually, not to replace the numerical measurements.
 
-See the [Q1000 failure-atlas report](outputs/phase3/failure-atlas-q1000/report.html) for the recovery decomposition, mechanical failure counts, reconstruction errors, and VLM case cards.
+See the [Q1000 failure-atlas report](reports/q1000-failure-atlas/report.html) for the recovery decomposition, mechanical failure counts, reconstruction errors, and VLM case cards.
 
 ## Quickstart
 
