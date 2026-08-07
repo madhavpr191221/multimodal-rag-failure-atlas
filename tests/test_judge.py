@@ -18,6 +18,12 @@ class FakeResponses:
         self.kwargs = kwargs
         return type('Response', (), {'output_text': self.output_text})()
 
+    def parse(self, **kwargs):
+        self.kwargs = kwargs
+        model = kwargs['text_format']
+        parsed = model.model_validate_json(self.output_text)
+        return type('Response', (), {'output_parsed': parsed})()
+
 class FakeAsyncResponses:
     def __init__(self, output_text):
         self.output_text = output_text
@@ -26,6 +32,12 @@ class FakeAsyncResponses:
     async def create(self, **kwargs):
         self.kwargs = kwargs
         return type('Response', (), {'output_text': self.output_text})()
+
+    async def parse(self, **kwargs):
+        self.kwargs = kwargs
+        model = kwargs['text_format']
+        parsed = model.model_validate_json(self.output_text)
+        return type('Response', (), {'output_parsed': parsed})()
 
 
 class FakeAsyncClient:
@@ -42,7 +54,7 @@ def test_openai_semantic_judge_merges_judgments(tmp_path) -> None:
     image_path = tmp_path / 'sample.jpg'
     Image.new('RGB', (4, 4)).save(image_path)
     client = FakeClient(
-        '{"judgments":[{"rank":1,"relevance_grade":2,"label":"model-generated label","reason":"Matches the caption."}]}'
+        '{"judgments":[{"rank":1,"relevance_grade":2,"label":"highly relevant","reason":"Matches the caption."}]}'
     )
     judge = OpenAISemanticJudge(model='test-model', client=client)
     results = [
@@ -93,11 +105,11 @@ def test_build_semantic_judge_defaults_model_from_dotenv_api_key_only(tmp_path, 
     assert judge is not None
     assert judge.model == 'gpt-5.5'
 
-def test_openai_semantic_judge_accepts_bare_single_judgment(tmp_path) -> None:
+def test_openai_semantic_judge_requires_structured_single_judgment(tmp_path) -> None:
     image_path = tmp_path / 'sample.jpg'
     Image.new('RGB', (4, 4)).save(image_path)
     client = FakeClient(
-        '{"rank":1,"relevance_grade":1,"label":"related","reason":"Partially matches."}'
+        '{"judgments":[{"rank":1,"relevance_grade":1,"label":"semantically close","reason":"Partially matches."}]}'
     )
     judge = OpenAISemanticJudge(model='test-model', client=client)
 
@@ -122,7 +134,7 @@ def test_openai_semantic_judge_async_judges_one_image(tmp_path) -> None:
     image_path = tmp_path / 'sample.jpg'
     Image.new('RGB', (4, 4)).save(image_path)
     async_client = FakeAsyncClient(
-        '{"judgments":[{"rank":1,"relevance_grade":2,"label":"relevant","reason":"Matches."}]}'
+        '{"judgments":[{"rank":1,"relevance_grade":2,"label":"highly relevant","reason":"Matches."}]}'
     )
     judge = OpenAISemanticJudge(
         model='test-model',

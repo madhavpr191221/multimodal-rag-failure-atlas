@@ -115,7 +115,7 @@ def test_comparison_api_retrieves_then_judges_shared_results_once(tmp_path) -> N
     assert client.get('/comparison/images/sample.jpg').status_code == 200
     assert client.get('/comparison/evaluation-report').status_code == 200
     assert client.get('/').status_code == 200
-    assert 'One caption. Five indexes.' in client.get('/').text
+    assert 'Measure retrieval quality, index by index.' in client.get('/').text
 
 
 def test_image_query_retrieves_judges_and_reuses_duplicate_candidates(tmp_path) -> None:

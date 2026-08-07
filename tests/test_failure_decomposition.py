@@ -4,6 +4,22 @@ from multimodal_rag_failure_atlas.failure_decomposition import (
     classify_lost_neighbor,
     render_failure_report,
 )
+from multimodal_rag_failure_atlas.judge import FailureAuditResponse
+
+
+def test_failure_audit_schema_accepts_only_controlled_fields() -> None:
+    audit = FailureAuditResponse.model_validate(
+        {
+            'preferred': 'flat',
+            'approximate_grade': 0,
+            'severity': 'major',
+            'visual_failure_type': 'action',
+            'reason': 'The approximate image shows a different action.',
+        }
+    )
+
+    assert audit.approximate_grade == 0
+    assert audit.visual_failure_type == 'action'
 
 
 def test_failure_labels_distinguish_routing_and_quantized_displacement() -> None:
@@ -69,10 +85,12 @@ def test_failure_report_renders_tables_and_vlm_fields() -> None:
             'query': {'id': 'q1', 'query': 'a dog'},
             'flat_result': result,
             'approximate_result': result,
+            'mechanical_cause': 'quantized_rank_displacement',
             'comparison': {
                 'preferred': 'flat',
+                'approximate_grade': 0,
                 'severity': 'major',
-                'failure_type': 'action',
+                'visual_failure_type': 'action',
                 'reason': 'The action is wrong.',
             },
         }

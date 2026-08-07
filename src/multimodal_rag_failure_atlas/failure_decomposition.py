@@ -8,17 +8,16 @@ import statistics
 from collections import Counter
 from html import escape
 from pathlib import Path
-from typing import Literal
-
 import numpy as np
-from pydantic import BaseModel
-
 from multimodal_rag_failure_atlas.index_benchmark import DEFAULT_INDEX_FAMILIES
 from multimodal_rag_failure_atlas.indexing.faiss_bundles import (
     load_index_bundle,
     search_index_bundle,
 )
-from multimodal_rag_failure_atlas.judge import _image_data_url
+from multimodal_rag_failure_atlas.judge import (
+    FailureAuditResponse,
+    _image_data_url,
+)
 from multimodal_rag_failure_atlas.query_manifest import DEFAULT_QUERY_MANIFEST
 from multimodal_rag_failure_atlas.scaled_evaluation import (
     DEFAULT_BUILD_SUMMARY,
@@ -32,22 +31,6 @@ DEFAULT_OUTPUT = Path('outputs/phase3/index-failure-decomposition')
 COMPRESSED_FAMILIES = ('pq', 'opq', 'ivf-pq')
 IVF_FAMILIES = ('ivf-flat', 'ivf-pq')
 COMPARISON_PROMPT_VERSION = 'flat-vs-approximate-v1'
-
-
-class ComparisonResponse(BaseModel):
-    preferred: Literal['flat', 'approximate', 'tie']
-    severity: Literal['harmless', 'minor', 'major']
-    failure_type: Literal[
-        'object',
-        'action',
-        'attribute',
-        'count',
-        'relation',
-        'context',
-        'fine_detail',
-        'other',
-    ]
-    reason: str
 
 
 def classify_lost_neighbor(
@@ -225,9 +208,11 @@ async def _compare_cases(
         approximate_result = case['approximate_result']
         instructions = (
             'Compare two retrieved images for the caption. Inspect pixels only. '
-            'Return JSON with preferred, severity, failure_type, and reason. '
+            'Return the requested structured fields: preferred, approximate_grade, '
+            'severity, visual_failure_type, and reason. '
             'preferred must be flat, approximate, or tie. severity must be harmless, '
-            'minor, or major. failure_type must be object, action, attribute, count, '
+            'minor, or major. approximate_grade must be 0, 1, or 2. '
+            'visual_failure_type must be object, action, attribute, count, '
             'relation, context, fine_detail, or other. Keep reason short.'
         )
         content = [
@@ -244,15 +229,33 @@ async def _compare_cases(
                 'image_url': _image_data_url(Path(str(approximate_result['path']))),
             },
         ]
+        async def request_audit(max_output_tokens: int) -> FailureAuditResponse:
+            responses = async_client.responses
+            response = await responses.parse(
+                model=model,
+                input=[{'role': 'user', 'content': content}],
+                max_output_tokens=max_output_tokens,
+                text_format=FailureAuditResponse,
+            )
+            parsed = getattr(response, 'output_parsed', None)
+            if parsed is None:
+                for output in getattr(response, 'output', []):
+                    for item in getattr(output, 'content', []):
+                        parsed = getattr(item, 'parsed', None)
+                        if parsed is not None:
+                            break
+                    if parsed is not None:
+                        break
+            if not isinstance(parsed, FailureAuditResponse):
+                raise RuntimeError('structured VLM response had no parsed audit')
+            return parsed
+
         async with semaphore:
             try:
-                response = await async_client.responses.create(
-                    model=model,
-                    input=[{'role': 'user', 'content': content}],
-                    max_output_tokens=1000,
-                    text={'format': {'type': 'json_object'}},
-                )
-                parsed = ComparisonResponse.model_validate_json(response.output_text)
+                try:
+                    parsed = await request_audit(1000)
+                except Exception:
+                    parsed = await request_audit(2000)
             except Exception as error:
                 return key, case, None, str(error)
         return key, case, parsed.model_dump(), None
@@ -345,6 +348,14 @@ def render_failure_report(
     cards = []
     for case in cases:
         comparison = case.get('comparison') or {}
+        if comparison:
+            visual_type = comparison.get(
+                'visual_failure_type', comparison.get('failure_type', 'not judged')
+            )
+            comparison = {
+                **comparison,
+                'failure_type': f"{case.get('mechanical_cause', 'not recorded')} / {visual_type}",
+            }
         flat_result = case['flat_result']
         approximate_result = case['approximate_result']
         cards.append(
@@ -385,7 +396,21 @@ figcaption{{padding-top:5px;color:var(--muted)}}.case p{{line-height:1.5;color:v
 <p>Phase 3 · index failure decomposition</p><h1>Why compressed indexes lose Flat neighbours</h1>
 <p class="intro">Measured over {query_count} fixed caption queries. Flat supplies the exact top-{top_k}. Each approximate index contributes a top-{candidate_k} candidate pool, which is reranked with original vectors. IVF indexes are also searched across all 128 lists. The VLM audit contains selected examples and is not a population estimate.</p>{warning}
 <section><h2>Recovery decomposition</h2><div class="table-wrap"><table><thead><tr><th>Index</th><th>Exact-neighbour recovery@{top_k}</th><th>Flat-neighbour coverage@{candidate_k}</th><th>Recovery after exact reranking</th><th>Reranking gain</th><th>Recovery after exhaustive IVF</th><th>Top-5 improvement from searching all IVF clusters</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div></section>
-<section><h2>Mechanical failure counts</h2><div class="table-wrap"><table><thead><tr><th>Index</th><th>Routing omissions</th><th>Quantized rank displacement</th><th>Severe quantization displacement</th><th>Unexplained</th><th>Total lost neighbours</th></tr></thead><tbody>{''.join(failure_rows)}</tbody></table></div></section>
+<section><h2>Mechanical failure counts relative to Flat</h2><p class="intro">Flat top-{top_k} is the reference. Every count below records a Flat neighbour that an approximate index failed to return in its own top-{top_k}.</p><div class="table-wrap"><table><thead><tr><th>Index</th><th>Routing omissions</th><th>Quantized rank displacement</th><th>Severe quantization displacement</th><th>Unexplained</th><th>Total lost neighbours</th></tr></thead><tbody>{''.join(failure_rows)}</tbody></table></div></section>
+<section class="definitions"><h2>Metric definitions in one line</h2>
+<p><strong>Exact-neighbour recovery</strong> — Flat top-{top_k} images also found in the index top-{top_k}, divided by {top_k}.</p>
+<p><strong>Flat-neighbour coverage</strong> — Flat top-{top_k} images found anywhere in the index top-{candidate_k}, divided by {top_k}.</p>
+<p><strong>Recovery after exact reranking</strong> — The index top-{candidate_k} rescored with original vectors, then compared with Flat top-{top_k}.</p>
+<p><strong>Reranking gain</strong> — Recovery after exact reranking minus the index's original recovery.</p>
+<p><strong>Recovery after exhaustive IVF</strong> — Flat-neighbour recovery after searching all IVF clusters instead of the normal subset.</p>
+<p><strong>Routing gain</strong> — Exhaustive IVF recovery minus normal IVF recovery.</p>
+<p><strong>Routing omission</strong> — A Flat neighbour absent from normal IVF candidates but found when all IVF clusters are searched.</p>
+<p><strong>Quantized rank displacement</strong> — A Flat neighbour present in the approximate candidate pool but restored by exact reranking.</p>
+<p><strong>Severe quantization displacement</strong> — A Flat neighbour absent even from the approximate candidate pool.</p>
+<p><strong>Total lost neighbours</strong> — Flat top-{top_k} neighbours missing from the index top-{top_k}.</p>
+<p><strong>Reconstruction error</strong> — Distance between each original vector and the vector reconstructed from its compressed code.</p>
+<p><strong>VLM grade</strong> — The VLM's visual match score for the approximate image: 2 high, 1 close, 0 irrelevant.</p>
+</section>
 <section><h2>Reconstruction error</h2><div class="table-wrap"><table><thead><tr><th>Index</th><th>Mean error</th><th>P95 error</th><th>Recovered-neighbour error</th><th>Lost-neighbour error</th></tr></thead><tbody>{''.join(reconstruction_rows)}</tbody></table></div></section>
 <section><h2>VLM comparison audit</h2><div class="cases">{''.join(cards)}</div></section>
 <section class="definitions"><h2>How every quantity is measured</h2>
@@ -539,12 +564,21 @@ def run_failure_decomposition(
                 }
             )
             if family in COMPRESSED_FAMILIES and normal_top_ids[0] != flat_ids[0]:
+                top1_mechanical_cause = classify_lost_neighbor(
+                    family=family,
+                    target_image_id=flat_ids[0],
+                    normal_top_k_ids=normal_top_ids,
+                    normal_candidate_ids=normal_ids,
+                    reranked_top_k_ids=reranked_ids,
+                    exhaustive_candidate_ids=exhaustive_ids,
+                ) or 'unexplained'
                 disagreements[family].append(
                     {
                         'query': query,
                         'index_family': family,
                         'flat_result': flat_results[0],
                         'approximate_result': normal_results[0],
+                        'mechanical_cause': top1_mechanical_cause,
                     }
                 )
         if query_number % 100 == 0 or query_number == len(queries):
