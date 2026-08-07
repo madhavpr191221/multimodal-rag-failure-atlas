@@ -42,8 +42,94 @@ STATIC_DIRECTORY = Path(__file__).with_name('comparison_static')
 DEFAULT_EVALUATION_REPORT = Path(
     'outputs/phase3/scaled-retrieval-evaluation/q100/report.html'
 )
+DEFAULT_FAILURE_OUTPUT = Path('outputs/phase3/failure-atlas-q1000')
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 SUPPORTED_IMAGE_TYPES = {'image/jpeg', 'image/png', 'image/webp'}
+
+
+class FailureAtlasStore:
+    def __init__(self, output_directory: str | Path) -> None:
+        self.output_directory = Path(output_directory)
+        self.cases_path = self.output_directory / 'cases.json'
+        self.summary_path = self.output_directory / 'summary.json'
+        self.report_path = self.output_directory / 'report.html'
+        self.images_directory = self.output_directory / 'images'
+
+    @property
+    def available(self) -> bool:
+        return self.cases_path.exists() and self.images_directory.exists()
+
+    def _payload(self) -> dict[str, object]:
+        if not self.available:
+            return {'configuration': {}, 'comparison_errors': [], 'vlm_cases': []}
+        return json.loads(self.cases_path.read_text(encoding='utf-8'))
+
+    def config(self) -> dict[str, object]:
+        payload = self._payload()
+        cases = list(payload.get('vlm_cases', []))
+        comparisons = [case.get('comparison') or {} for case in cases]
+        return {
+            'available': self.available,
+            'query_count': payload.get('configuration', {}).get('query_count', 0),
+            'case_count': len(cases),
+            'indexes': sorted({str(case.get('index_family')) for case in cases}),
+            'mechanical_causes': sorted(
+                {str(case.get('mechanical_cause')) for case in cases if case.get('mechanical_cause')}
+            ),
+            'severities': sorted(
+                {str(item.get('severity')) for item in comparisons if item.get('severity')}
+            ),
+            'grades': sorted(
+                {int(item['approximate_grade']) for item in comparisons if item.get('approximate_grade') is not None}
+            ),
+        }
+
+    def cases(
+        self,
+        *,
+        index_family: str | None = None,
+        mechanical_cause: str | None = None,
+        severity: str | None = None,
+        approximate_grade: int | None = None,
+    ) -> list[dict[str, object]]:
+        payload = self._payload()
+        cases = []
+        for case in payload.get('vlm_cases', []):
+            comparison = case.get('comparison') or {}
+            if index_family and case.get('index_family') != index_family:
+                continue
+            if mechanical_cause and case.get('mechanical_cause') != mechanical_cause:
+                continue
+            if severity and comparison.get('severity') != severity:
+                continue
+            if approximate_grade is not None and comparison.get('approximate_grade') != approximate_grade:
+                continue
+            flat_result = case['flat_result']
+            approximate_result = case['approximate_result']
+            cases.append(
+                {
+                    'case_id': case.get('case_id'),
+                    'query': case['query'].get('query'),
+                    'index_family': case.get('index_family'),
+                    'mechanical_cause': case.get('mechanical_cause'),
+                    'flat_image_id': flat_result.get('image_id'),
+                    'approximate_image_id': approximate_result.get('image_id'),
+                    'flat_image_url': f"/failure-atlas/images/{flat_result['file_name']}",
+                    'approximate_image_url': f"/failure-atlas/images/{approximate_result['file_name']}",
+                    'flat_similarity': flat_result.get('score'),
+                    'approximate_similarity': approximate_result.get('score'),
+                    **comparison,
+                }
+            )
+        return cases
+
+    def image_path(self, filename: str) -> Path:
+        if Path(filename).name != filename:
+            raise HTTPException(status_code=404, detail='Failure image not found')
+        path = self.images_directory / filename
+        if not path.exists():
+            raise HTTPException(status_code=404, detail='Failure image not found')
+        return path
 
 
 class SavedIndexComparison:
@@ -415,10 +501,12 @@ def create_comparison_app(
     default_top_k: int = 5,
     semantic_judge: SemanticJudge | None = None,
     evaluation_report_path: str | Path = DEFAULT_EVALUATION_REPORT,
+    failure_output_path: str | Path = DEFAULT_FAILURE_OUTPUT,
 ) -> FastAPI:
     app = FastAPI(title='FAISS Retrieval Comparison')
     judgment_cache: dict[tuple[str, int, str], dict[str, object]] = {}
     evaluation_report_path = Path(evaluation_report_path)
+    failure_atlas = FailureAtlasStore(failure_output_path)
 
     @app.get('/api/comparison/config')
     def config() -> dict[str, object]:
@@ -432,7 +520,43 @@ def create_comparison_app(
             'judge_model': getattr(semantic_judge, 'model', None),
             'evaluation_report_available': evaluation_report_path.exists(),
             'evaluation_report_url': '/comparison/evaluation-report',
+            'failure_atlas_available': failure_atlas.available,
+            'failure_atlas_url': '/failure-atlas',
         }
+
+    @app.get('/api/failure-atlas/config')
+    def failure_atlas_config() -> dict[str, object]:
+        return failure_atlas.config()
+
+    @app.get('/api/failure-atlas/cases')
+    def failure_atlas_cases(
+        index_family: str | None = None,
+        mechanical_cause: str | None = None,
+        severity: str | None = None,
+        approximate_grade: int | None = Query(default=None, ge=0, le=2),
+    ) -> dict[str, object]:
+        return {
+            'cases': failure_atlas.cases(
+                index_family=index_family,
+                mechanical_cause=mechanical_cause,
+                severity=severity,
+                approximate_grade=approximate_grade,
+            )
+        }
+
+    @app.get('/failure-atlas/images/{filename}')
+    def failure_atlas_image(filename: str) -> FileResponse:
+        return FileResponse(failure_atlas.image_path(filename))
+
+    @app.get('/failure-atlas/report')
+    def failure_atlas_report() -> FileResponse:
+        if not failure_atlas.report_path.exists():
+            raise HTTPException(status_code=404, detail='Failure atlas report not found')
+        return FileResponse(failure_atlas.report_path)
+
+    @app.get('/failure-atlas')
+    def failure_atlas_page() -> FileResponse:
+        return FileResponse(STATIC_DIRECTORY / 'failure_atlas.html')
 
     @app.get('/api/comparison/search')
     def search(
@@ -563,6 +687,7 @@ def launch_comparison_web(
     semantic_judge: SemanticJudge | None = None,
     model_name: str = DEFAULT_MODEL,
     device: str = 'auto',
+    failure_output_path: str | Path = DEFAULT_FAILURE_OUTPUT,
 ) -> None:
     engine = SavedIndexComparison(
         build_summary_path=build_summary_path,
@@ -573,6 +698,7 @@ def launch_comparison_web(
         engine,
         default_top_k=default_top_k,
         semantic_judge=semantic_judge,
+        failure_output_path=failure_output_path,
     )
     browser_timer = Timer(1, lambda: webbrowser.open(f'http://{host}:{port}'))
     browser_timer.daemon = True

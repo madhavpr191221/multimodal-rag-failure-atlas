@@ -78,6 +78,11 @@ def build_parser() -> argparse.ArgumentParser:
     compare_web_parser.add_argument('--model', default=DEFAULT_MODEL)
     compare_web_parser.add_argument('--device', default='auto')
     compare_web_parser.add_argument('--judge-model', default=None)
+    compare_web_parser.add_argument(
+        '--failure-output',
+        type=Path,
+        default=Path('outputs/phase3/failure-atlas-q1000'),
+    )
 
     benchmark_parser = commands.add_parser('benchmark')
     benchmark_parser.add_argument('--queries', type=Path, default=None)
@@ -324,6 +329,7 @@ def main() -> None:
             semantic_judge=build_semantic_judge(args.judge_model),
             model_name=args.model,
             device=args.device,
+            failure_output_path=args.failure_output,
         )
         return
 

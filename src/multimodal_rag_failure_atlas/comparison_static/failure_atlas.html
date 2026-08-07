@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Failure Atlas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="shell atlas-shell">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">Failure atlas</p>
+        <h1>Where approximate retrieval fails.</h1>
+        <p class="hero-copy">Flat search is the reference. These saved cases show what PQ-family indexes missed, why the miss happened mechanically, and what the VLM saw.</p>
+      </div>
+      <div class="atlas-actions">
+        <a class="report-link" href="/">Live comparison</a>
+        <a id="atlas-report-link" class="report-link" href="/failure-atlas/report" target="_blank" rel="noopener">Open full report</a>
+      </div>
+    </header>
+
+    <section class="atlas-toolbar">
+      <label><span>Index</span><select id="filter-index"><option value="">All indexes</option></select></label>
+      <label><span>Mechanical cause</span><select id="filter-cause"><option value="">All causes</option></select></label>
+      <label><span>Severity</span><select id="filter-severity"><option value="">All severities</option></select></label>
+      <label><span>VLM grade</span><select id="filter-grade"><option value="">All grades</option></select></label>
+    </section>
+
+    <section class="atlas-summary">
+      <div><span>Audited cases</span><strong id="case-count">—</strong></div>
+      <div><span>Query set</span><strong id="query-count">—</strong></div>
+      <p id="atlas-status">Loading saved failure cases…</p>
+    </section>
+
+    <section id="atlas-cases" class="atlas-cases" aria-live="polite"></section>
+  </main>
+  <script src="/failure_atlas.js" defer></script>
+</body>
+</html>

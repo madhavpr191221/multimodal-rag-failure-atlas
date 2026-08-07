@@ -88,6 +88,14 @@ uv run --extra cu130 mmra compare-web
 
 Enter a caption or switch to Image mode and upload a JPEG, PNG, or WebP. The UI retrieves Top-K images from every index, displays each index as a separate row, and then judges the unique retrieved images.
 
+To browse the saved Q1000 failure cases, first run:
+
+```powershell
+uv run --extra cu130 mmra analyze-index-failures --query-set q1000 --vlm-cases-per-index 20
+```
+
+Then open `http://127.0.0.1:7860/failure-atlas` while `compare-web` is running. The Failure Atlas uses saved VLM judgments and does not make new API calls.
+
 ### 6. Reproduce the benchmark
 
 ```powershell
