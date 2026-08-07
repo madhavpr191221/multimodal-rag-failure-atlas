@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import json
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -156,3 +157,59 @@ def test_image_query_retrieves_judges_and_reuses_duplicate_candidates(tmp_path) 
         files={'image': ('query.txt', b'not an image', 'text/plain')},
     )
     assert invalid_response.status_code == 415
+
+
+def test_failure_atlas_loads_filters_and_serves_saved_images(tmp_path) -> None:
+    image_path = tmp_path / 'sample.jpg'
+    Image.new('RGB', (4, 4)).save(image_path)
+    atlas_path = tmp_path / 'failure-atlas'
+    images_path = atlas_path / 'images'
+    images_path.mkdir(parents=True)
+    Image.new('RGB', (4, 4), color='blue').save(images_path / 'flat.jpg')
+    Image.new('RGB', (4, 4), color='red').save(images_path / 'approx.jpg')
+    (atlas_path / 'report.html').write_text('<html>atlas</html>', encoding='utf-8')
+    (atlas_path / 'cases.json').write_text(
+        json.dumps(
+            {
+                'configuration': {'query_count': 1000},
+                'comparison_errors': [],
+                'vlm_cases': [
+                    {
+                        'case_id': 'pq-q1',
+                        'query': {'query': 'a dog'},
+                        'index_family': 'pq',
+                        'mechanical_cause': 'quantized_rank_displacement',
+                        'flat_result': {'image_id': 1, 'file_name': 'flat.jpg', 'score': 0.9},
+                        'approximate_result': {'image_id': 2, 'file_name': 'approx.jpg', 'score': 0.4},
+                        'comparison': {
+                            'preferred': 'flat',
+                            'approximate_grade': 0,
+                            'severity': 'major',
+                            'visual_failure_type': 'object',
+                            'reason': 'Different object.',
+                        },
+                    }
+                ],
+            }
+        ),
+        encoding='utf-8',
+    )
+    client = TestClient(
+        create_comparison_app(FakeComparisonSearch(image_path), failure_output_path=atlas_path)
+    )
+
+    config = client.get('/api/failure-atlas/config').json()
+    assert config['available'] is True
+    assert config['case_count'] == 1
+    assert config['query_count'] == 1000
+
+    cases = client.get(
+        '/api/failure-atlas/cases',
+        params={'mechanical_cause': 'quantized_rank_displacement', 'approximate_grade': 0},
+    ).json()['cases']
+    assert cases[0]['flat_image_url'].endswith('/flat.jpg')
+    assert cases[0]['visual_failure_type'] == 'object'
+    assert client.get('/failure-atlas/images/flat.jpg').status_code == 200
+    assert client.get('/failure-atlas/images/../cases.json').status_code == 404
+    assert client.get('/failure-atlas/report').status_code == 200
+    assert client.get('/failure-atlas').status_code == 200
