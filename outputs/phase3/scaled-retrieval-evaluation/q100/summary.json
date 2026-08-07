@@ -1,0 +1,347 @@
+{
+  "flat": {
+    "index_family": "flat",
+    "backend": "cpu",
+    "query_count": 100,
+    "judged_result_count": 500,
+    "expected_result_count": 500,
+    "judgment_coverage": 1.0,
+    "exact_neighbor_recovery_at_k": 1.0,
+    "exact_top1_agreement": 1.0,
+    "source_image_hit_at_k": 0.57,
+    "source_image_top1_accuracy": 0.33,
+    "semantic_precision_at_k": 0.898,
+    "median_semantic_precision_at_k": 1.0,
+    "minimum_semantic_precision_at_k": 0.2,
+    "maximum_semantic_precision_at_k": 1.0,
+    "highly_relevant_precision_at_k": 0.446,
+    "median_highly_relevant_precision_at_k": 0.4,
+    "semantic_hit_at_k": 1.0,
+    "mean_semantic_ndcg_at_k": 0.9288853433022843,
+    "median_semantic_ndcg_at_k": 0.9686152031181796,
+    "mean_query_latency_ms": 5.004657006356865,
+    "p95_query_latency_ms": 6.059919809922576,
+    "build_time_seconds": 0.016402199864387512,
+    "index_size_bytes": 10240045,
+    "bytes_per_vector": 2048.009,
+    "compression_ratio_vs_flat": 1.0,
+    "confidence_intervals_95": {
+      "exact_neighbor_recovery_at_k": [
+        1.0,
+        1.0
+      ],
+      "exact_top1_agreement": [
+        1.0,
+        1.0
+      ],
+      "source_image_hit_at_k": [
+        0.48,
+        0.66
+      ],
+      "source_image_top1_accuracy": [
+        0.24,
+        0.42
+      ],
+      "semantic_precision_at_k": [
+        0.8619999999999999,
+        0.9339999999999999
+      ],
+      "highly_relevant_precision_at_k": [
+        0.3940000000000001,
+        0.504
+      ],
+      "semantic_hit_at_k": [
+        1.0,
+        1.0
+      ],
+      "mean_semantic_ndcg_at_k": [
+        0.9099859649889076,
+        0.9472754283891097
+      ],
+      "mean_query_latency_ms": [
+        4.870375677244738,
+        5.153675366658717
+      ],
+      "p95_query_latency_ms": [
+        5.897264962550253,
+        6.911674886941907
+      ]
+    }
+  },
+  "ivf-flat": {
+    "index_family": "ivf-flat",
+    "backend": "cpu",
+    "query_count": 100,
+    "judged_result_count": 500,
+    "expected_result_count": 500,
+    "judgment_coverage": 1.0,
+    "exact_neighbor_recovery_at_k": 0.982,
+    "exact_top1_agreement": 1.0,
+    "source_image_hit_at_k": 0.58,
+    "source_image_top1_accuracy": 0.33,
+    "semantic_precision_at_k": 0.9,
+    "median_semantic_precision_at_k": 1.0,
+    "minimum_semantic_precision_at_k": 0.2,
+    "maximum_semantic_precision_at_k": 1.0,
+    "highly_relevant_precision_at_k": 0.45,
+    "median_highly_relevant_precision_at_k": 0.4,
+    "semantic_hit_at_k": 1.0,
+    "mean_semantic_ndcg_at_k": 0.927771382972446,
+    "median_semantic_ndcg_at_k": 0.9686152031181796,
+    "mean_query_latency_ms": 3.2223700056783855,
+    "p95_query_latency_ms": 4.03084490681067,
+    "build_time_seconds": 0.1048002999741584,
+    "index_size_bytes": 10543307,
+    "bytes_per_vector": 2108.6614,
+    "compression_ratio_vs_flat": 0.9712365389720702,
+    "confidence_intervals_95": {
+      "exact_neighbor_recovery_at_k": [
+        0.9680000000000001,
+        0.992
+      ],
+      "exact_top1_agreement": [
+        1.0,
+        1.0
+      ],
+      "source_image_hit_at_k": [
+        0.48,
+        0.67
+      ],
+      "source_image_top1_accuracy": [
+        0.24,
+        0.42
+      ],
+      "semantic_precision_at_k": [
+        0.8640000000000001,
+        0.93405
+      ],
+      "highly_relevant_precision_at_k": [
+        0.3960000000000001,
+        0.508
+      ],
+      "semantic_hit_at_k": [
+        1.0,
+        1.0
+      ],
+      "mean_semantic_ndcg_at_k": [
+        0.907700439037722,
+        0.946431849020857
+      ],
+      "mean_query_latency_ms": [
+        3.121196424413938,
+        3.321090964251198
+      ],
+      "p95_query_latency_ms": [
+        3.795753462472929,
+        4.432505008298903
+      ]
+    }
+  },
+  "pq": {
+    "index_family": "pq",
+    "backend": "cpu",
+    "query_count": 100,
+    "judged_result_count": 500,
+    "expected_result_count": 500,
+    "judgment_coverage": 1.0,
+    "exact_neighbor_recovery_at_k": 0.29400000000000004,
+    "exact_top1_agreement": 0.21,
+    "source_image_hit_at_k": 0.28,
+    "source_image_top1_accuracy": 0.09,
+    "semantic_precision_at_k": 0.812,
+    "median_semantic_precision_at_k": 0.9,
+    "minimum_semantic_precision_at_k": 0.0,
+    "maximum_semantic_precision_at_k": 1.0,
+    "highly_relevant_precision_at_k": 0.314,
+    "median_highly_relevant_precision_at_k": 0.2,
+    "semantic_hit_at_k": 0.99,
+    "mean_semantic_ndcg_at_k": 0.8672918951678794,
+    "median_semantic_ndcg_at_k": 0.909547178375996,
+    "mean_query_latency_ms": 4.179006007034332,
+    "p95_query_latency_ms": 4.873539856635034,
+    "build_time_seconds": 3.4104452000465244,
+    "index_size_bytes": 251158,
+    "bytes_per_vector": 50.2316,
+    "compression_ratio_vs_flat": 40.77132721235238,
+    "confidence_intervals_95": {
+      "exact_neighbor_recovery_at_k": [
+        0.25800000000000006,
+        0.332
+      ],
+      "exact_top1_agreement": [
+        0.14,
+        0.3
+      ],
+      "source_image_hit_at_k": [
+        0.2,
+        0.36
+      ],
+      "source_image_top1_accuracy": [
+        0.04,
+        0.15
+      ],
+      "semantic_precision_at_k": [
+        0.7619999999999999,
+        0.8560500000000001
+      ],
+      "highly_relevant_precision_at_k": [
+        0.25994999999999996,
+        0.376
+      ],
+      "semantic_hit_at_k": [
+        0.97,
+        1.0
+      ],
+      "mean_semantic_ndcg_at_k": [
+        0.8344456503527461,
+        0.8952533804048279
+      ],
+      "mean_query_latency_ms": [
+        4.096818356309086,
+        4.259611930989195
+      ],
+      "p95_query_latency_ms": [
+        4.694420087616891,
+        4.983889870345592
+      ]
+    }
+  },
+  "opq": {
+    "index_family": "opq",
+    "backend": "cpu",
+    "query_count": 100,
+    "judged_result_count": 500,
+    "expected_result_count": 500,
+    "judgment_coverage": 1.0,
+    "exact_neighbor_recovery_at_k": 0.414,
+    "exact_top1_agreement": 0.23,
+    "source_image_hit_at_k": 0.4,
+    "source_image_top1_accuracy": 0.11,
+    "semantic_precision_at_k": 0.874,
+    "median_semantic_precision_at_k": 1.0,
+    "minimum_semantic_precision_at_k": 0.0,
+    "maximum_semantic_precision_at_k": 1.0,
+    "highly_relevant_precision_at_k": 0.358,
+    "median_highly_relevant_precision_at_k": 0.2,
+    "semantic_hit_at_k": 0.99,
+    "mean_semantic_ndcg_at_k": 0.8902905959108368,
+    "median_semantic_ndcg_at_k": 0.9395225786842207,
+    "mean_query_latency_ms": 4.466399003285915,
+    "p95_query_latency_ms": 5.3778449655510485,
+    "build_time_seconds": 28.134329500142485,
+    "index_size_bytes": 1299805,
+    "bytes_per_vector": 259.961,
+    "compression_ratio_vs_flat": 7.878139413219675,
+    "confidence_intervals_95": {
+      "exact_neighbor_recovery_at_k": [
+        0.374,
+        0.45405
+      ],
+      "exact_top1_agreement": [
+        0.15,
+        0.32
+      ],
+      "source_image_hit_at_k": [
+        0.30975,
+        0.49024999999999974
+      ],
+      "source_image_top1_accuracy": [
+        0.06,
+        0.18
+      ],
+      "semantic_precision_at_k": [
+        0.8219499999999998,
+        0.92
+      ],
+      "highly_relevant_precision_at_k": [
+        0.3039,
+        0.414
+      ],
+      "semantic_hit_at_k": [
+        0.97,
+        1.0
+      ],
+      "mean_semantic_ndcg_at_k": [
+        0.8569275304444298,
+        0.9188107252866092
+      ],
+      "mean_query_latency_ms": [
+        4.360455624235328,
+        4.571615233668126
+      ],
+      "p95_query_latency_ms": [
+        4.99808750784723,
+        5.98538500489667
+      ]
+    }
+  },
+  "ivf-pq": {
+    "index_family": "ivf-pq",
+    "backend": "cpu",
+    "query_count": 100,
+    "judged_result_count": 500,
+    "expected_result_count": 500,
+    "judgment_coverage": 1.0,
+    "exact_neighbor_recovery_at_k": 0.384,
+    "exact_top1_agreement": 0.22,
+    "source_image_hit_at_k": 0.39,
+    "source_image_top1_accuracy": 0.08,
+    "semantic_precision_at_k": 0.854,
+    "median_semantic_precision_at_k": 1.0,
+    "minimum_semantic_precision_at_k": 0.0,
+    "maximum_semantic_precision_at_k": 1.0,
+    "highly_relevant_precision_at_k": 0.362,
+    "median_highly_relevant_precision_at_k": 0.2,
+    "semantic_hit_at_k": 0.96,
+    "mean_semantic_ndcg_at_k": 0.863044844077091,
+    "median_semantic_ndcg_at_k": 0.9268470979433299,
+    "mean_query_latency_ms": 2.957173998001963,
+    "p95_query_latency_ms": 3.6394399823620915,
+    "build_time_seconds": 4.110591199947521,
+    "index_size_bytes": 554420,
+    "bytes_per_vector": 110.884,
+    "compression_ratio_vs_flat": 18.469833339345623,
+    "confidence_intervals_95": {
+      "exact_neighbor_recovery_at_k": [
+        0.3400000000000001,
+        0.42200000000000004
+      ],
+      "exact_top1_agreement": [
+        0.14,
+        0.31
+      ],
+      "source_image_hit_at_k": [
+        0.3,
+        0.49
+      ],
+      "source_image_top1_accuracy": [
+        0.03,
+        0.14
+      ],
+      "semantic_precision_at_k": [
+        0.8,
+        0.9060000000000001
+      ],
+      "highly_relevant_precision_at_k": [
+        0.30000000000000004,
+        0.42400000000000004
+      ],
+      "semantic_hit_at_k": [
+        0.92,
+        1.0
+      ],
+      "mean_semantic_ndcg_at_k": [
+        0.8195744338901079,
+        0.9010360225415073
+      ],
+      "mean_query_latency_ms": [
+        2.883329791133292,
+        3.039556301315315
+      ],
+      "p95_query_latency_ms": [
+        3.421534842345863,
+        3.785864938981831
+      ]
+    }
+  }
+}

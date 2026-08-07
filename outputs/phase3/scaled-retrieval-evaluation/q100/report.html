@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Index retrieval quality comparison</title>
+<style>
+:root{--paper:#f6f3ec;--card:#fff;--ink:#12201f;--muted:#66736f;--line:#ddd7cb;--accent:#a74129}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font-family:Inter,system-ui,sans-serif}
+main{width:min(1800px,calc(100% - 28px));margin:auto;padding:36px 0 64px}
+.eyebrow{color:var(--accent);text-transform:uppercase;letter-spacing:.12em;font-size:.78rem}
+h1{margin:.35rem 0 .6rem;font-size:clamp(2rem,4vw,3.6rem)}.intro{max-width:980px;color:var(--muted);line-height:1.6}
+.table-wrap{margin-top:28px;overflow:auto;border:1px solid var(--line);border-radius:18px;background:var(--card)}
+table{width:100%;min-width:900px;border-collapse:collapse}th,td{padding:16px 14px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}
+th:first-child{text-align:left;position:sticky;left:0;background:var(--card)}thead th{color:var(--muted);font-size:.75rem;text-transform:uppercase;letter-spacing:.06em}
+td small{display:block;margin-top:5px;color:var(--muted);font-size:.7rem;white-space:nowrap}.missing{color:var(--muted)}.warning{color:var(--accent)}
+code{background:#ebe6db;padding:.15rem .35rem;border-radius:5px}
+.metric-guide{margin-top:28px;padding:26px;background:var(--card);border:1px solid var(--line);border-radius:18px}
+.metric-guide h2{margin:0 0 8px}.guide-intro,.ci-note{color:var(--muted);line-height:1.6}
+.metric-guide dl{display:grid;grid-template-columns:minmax(260px,340px) 1fr;gap:0;margin:22px 0}
+.metric-guide dt,.metric-guide dd{margin:0;padding:14px 0;border-top:1px solid var(--line);line-height:1.55}
+.metric-guide dt{font-weight:750;padding-right:24px}.metric-guide dd{color:var(--muted)}
+@media(max-width:760px){.metric-guide dl{grid-template-columns:1fr}.metric-guide dt{padding-bottom:4px}.metric-guide dd{padding-top:0;border-top:0}}
+</style></head>
+<body><main>
+<p class="eyebrow">Phase 3 / index quality comparison</p>
+<h1>Retrieval quality, speed, and storage on Q100</h1>
+<p class="intro">Every index receives the same 100 captions and returns five images per caption. The same multimodal judge scores every caption-image pair. Repeated pairs are judged once and reused. Search timing excludes caption encoding and VLM waiting time.</p>
+
+<h2>Semantic retrieval quality</h2>
+<div class="table-wrap"><table><thead><tr>
+<th>Index</th><th>Mean relevant images (Precision@5)</th><th>Median relevant images</th><th>Minimum to maximum</th><th>Mean highly relevant images</th><th>Captions with at least one relevant image (Hit@5)</th><th>Mean ranking quality (nDCG@5)</th><th>Median ranking quality</th>
+</tr></thead><tbody><tr>
+            <th>flat</th>
+            <td>89.8%<small>95% CI: 86.2% to 93.4%</small></td>
+            <td>100.0%</td>
+            <td>20.0% to 100.0%</td>
+            <td>44.6%<small>95% CI: 39.4% to 50.4%</small></td>
+            <td>100.0%<small>95% CI: 100.0% to 100.0%</small></td>
+            <td>0.929<small>95% CI: 0.910 to 0.947</small></td>
+            <td>0.969</td>
+            </tr><tr>
+            <th>ivf-flat</th>
+            <td>90.0%<small>95% CI: 86.4% to 93.4%</small></td>
+            <td>100.0%</td>
+            <td>20.0% to 100.0%</td>
+            <td>45.0%<small>95% CI: 39.6% to 50.8%</small></td>
+            <td>100.0%<small>95% CI: 100.0% to 100.0%</small></td>
+            <td>0.928<small>95% CI: 0.908 to 0.946</small></td>
+            <td>0.969</td>
+            </tr><tr>
+            <th>pq</th>
+            <td>81.2%<small>95% CI: 76.2% to 85.6%</small></td>
+            <td>90.0%</td>
+            <td>0.0% to 100.0%</td>
+            <td>31.4%<small>95% CI: 26.0% to 37.6%</small></td>
+            <td>99.0%<small>95% CI: 97.0% to 100.0%</small></td>
+            <td>0.867<small>95% CI: 0.834 to 0.895</small></td>
+            <td>0.910</td>
+            </tr><tr>
+            <th>opq</th>
+            <td>87.4%<small>95% CI: 82.2% to 92.0%</small></td>
+            <td>100.0%</td>
+            <td>0.0% to 100.0%</td>
+            <td>35.8%<small>95% CI: 30.4% to 41.4%</small></td>
+            <td>99.0%<small>95% CI: 97.0% to 100.0%</small></td>
+            <td>0.890<small>95% CI: 0.857 to 0.919</small></td>
+            <td>0.940</td>
+            </tr><tr>
+            <th>ivf-pq</th>
+            <td>85.4%<small>95% CI: 80.0% to 90.6%</small></td>
+            <td>100.0%</td>
+            <td>0.0% to 100.0%</td>
+            <td>36.2%<small>95% CI: 30.0% to 42.4%</small></td>
+            <td>96.0%<small>95% CI: 92.0% to 100.0%</small></td>
+            <td>0.863<small>95% CI: 0.820 to 0.901</small></td>
+            <td>0.927</td>
+            </tr></tbody></table></div>
+<h2>Speed and storage</h2>
+<div class="table-wrap"><table><thead><tr><th>Index</th><th>Mean search time</th><th>P95 search time</th><th>Build time</th><th>Storage</th><th>Bytes per vector</th><th>Compression vs Flat</th></tr></thead><tbody><tr><th>flat</th>
+            <td>5.005 ms<small>95% CI: 4.870 to 5.154 ms</small></td>
+            <td>6.060 ms<small>95% CI: 5.897 to 6.912 ms</small></td>
+            <td>0.016 s</td>
+            <td>9.77 MiB</td>
+            <td>2048.01</td>
+            <td>1.00x</td>
+            </tr><tr><th>ivf-flat</th>
+            <td>3.222 ms<small>95% CI: 3.121 to 3.321 ms</small></td>
+            <td>4.031 ms<small>95% CI: 3.796 to 4.433 ms</small></td>
+            <td>0.105 s</td>
+            <td>10.05 MiB</td>
+            <td>2108.66</td>
+            <td>0.97x</td>
+            </tr><tr><th>pq</th>
+            <td>4.179 ms<small>95% CI: 4.097 to 4.260 ms</small></td>
+            <td>4.874 ms<small>95% CI: 4.694 to 4.984 ms</small></td>
+            <td>3.410 s</td>
+            <td>0.24 MiB</td>
+            <td>50.23</td>
+            <td>40.77x</td>
+            </tr><tr><th>opq</th>
+            <td>4.466 ms<small>95% CI: 4.360 to 4.572 ms</small></td>
+            <td>5.378 ms<small>95% CI: 4.998 to 5.985 ms</small></td>
+            <td>28.134 s</td>
+            <td>1.24 MiB</td>
+            <td>259.96</td>
+            <td>7.88x</td>
+            </tr><tr><th>ivf-pq</th>
+            <td>2.957 ms<small>95% CI: 2.883 to 3.040 ms</small></td>
+            <td>3.639 ms<small>95% CI: 3.422 to 3.786 ms</small></td>
+            <td>4.111 s</td>
+            <td>0.53 MiB</td>
+            <td>110.88</td>
+            <td>18.47x</td>
+            </tr></tbody></table></div>
+<h2>Index fidelity checks</h2>
+<p class="intro">These checks compare indexes with Flat or with the caption's original COCO image. They support the semantic-quality result but are not the main quality score.</p>
+<div class="table-wrap"><table><thead><tr><th>Index</th><th>Exact-neighbour recovery@5</th><th>Exact top-1 agreement</th><th>Source-image Hit@5</th><th>Source-image Top-1 Accuracy</th></tr></thead><tbody><tr><th>flat</th>
+            <td>100.0%<small>95% CI: 100.0% to 100.0%</small></td>
+            <td>100.0%<small>95% CI: 100.0% to 100.0%</small></td>
+            <td>57.0%<small>95% CI: 48.0% to 66.0%</small></td>
+            <td>33.0%<small>95% CI: 24.0% to 42.0%</small></td>
+            </tr><tr><th>ivf-flat</th>
+            <td>98.2%<small>95% CI: 96.8% to 99.2%</small></td>
+            <td>100.0%<small>95% CI: 100.0% to 100.0%</small></td>
+            <td>58.0%<small>95% CI: 48.0% to 67.0%</small></td>
+            <td>33.0%<small>95% CI: 24.0% to 42.0%</small></td>
+            </tr><tr><th>pq</th>
+            <td>29.4%<small>95% CI: 25.8% to 33.2%</small></td>
+            <td>21.0%<small>95% CI: 14.0% to 30.0%</small></td>
+            <td>28.0%<small>95% CI: 20.0% to 36.0%</small></td>
+            <td>9.0%<small>95% CI: 4.0% to 15.0%</small></td>
+            </tr><tr><th>opq</th>
+            <td>41.4%<small>95% CI: 37.4% to 45.4%</small></td>
+            <td>23.0%<small>95% CI: 15.0% to 32.0%</small></td>
+            <td>40.0%<small>95% CI: 31.0% to 49.0%</small></td>
+            <td>11.0%<small>95% CI: 6.0% to 18.0%</small></td>
+            </tr><tr><th>ivf-pq</th>
+            <td>38.4%<small>95% CI: 34.0% to 42.2%</small></td>
+            <td>22.0%<small>95% CI: 14.0% to 31.0%</small></td>
+            <td>39.0%<small>95% CI: 30.0% to 49.0%</small></td>
+            <td>8.0%<small>95% CI: 3.0% to 14.0%</small></td>
+            </tr></tbody></table></div>
+<section class="metric-guide">
+<h2>How each number is measured</h2>
+<p class="guide-intro">The VLM first scores each retrieved image as highly relevant, semantically close, or irrelevant. We calculate one score for each caption and index, then summarize those 100 caption scores.</p>
+<dl>
+<dt>Mean relevant images (Precision@5)</dt>
+<dd>For each caption, count highly relevant plus semantically close images and divide by 5. The mean is the average of those 100 caption scores.</dd>
+<dt>Median relevant images</dt>
+<dd>Sort the 100 caption scores and take the middle value. Half the captions score at or above it and half score at or below it.</dd>
+<dt>Minimum to maximum</dt>
+<dd>The lowest and highest per-caption Precision@5 scores observed for that index.</dd>
+<dt>Mean highly relevant images</dt>
+<dd>For each caption, count only images judged highly relevant, divide by 5, and average across captions.</dd>
+<dt>Mean and median nDCG@5</dt>
+<dd>nDCG checks whether the strongest matches appear first. A value of 1 means the five judged images are in the best possible order; 0 means none is relevant.</dd>
+<dt>Exact-neighbour recovery@5</dt>
+<dd>Flat search supplies the reference top 5. We count how many of those same images appear in another index's top 5, divide by 5, and average across queries. Higher means the compressed index preserves more of Flat's choices.</dd>
+<dt>Exact top-1 agreement</dt>
+<dd>The percentage of queries for which an index returns the same first image as Flat search.</dd>
+<dt>Source-image Hit@5</dt>
+<dd>Each COCO caption has one original paired image. This is the percentage of queries where that image appears anywhere in the retrieved top 5.</dd>
+<dt>Source-image Top-1 Accuracy</dt>
+<dd>The percentage of queries where the caption's original paired image is the very first retrieved image.</dd>
+<dt>Relevant images (Precision@5)</dt>
+<dd>The multimodal judge labels each retrieved image as highly relevant, semantically close, or irrelevant. We count highly relevant plus semantically close images, divide by 5, and average across queries.</dd>
+<dt>Highly relevant images (Precision@5)</dt>
+<dd>We count only images judged highly relevant, divide by 5, and average across queries.</dd>
+<dt>Queries with relevant result (Hit@5)</dt>
+<dd>The percentage of queries whose top 5 contains at least one image judged highly relevant or semantically close.</dd>
+<dt>Semantic ranking quality (nDCG@5)</dt>
+<dd>This checks whether the best judged images appear near the top. It compares the returned order with the best possible order of those same 5 images. A score of 1 is the best possible ordering; 0 means there was no relevant image.</dd>
+<dt>Mean query latency</dt>
+<dd>The average time, in milliseconds, for one saved index to return top-5 results after a warm-up search. Caption encoding and multimodal judging are not included.</dd>
+<dt>P95 query latency</dt>
+<dd>The time below which 95% of searches finished. Only the slowest 5% took longer.</dd>
+<dt>Index build time</dt>
+<dd>The recorded time to train the index when needed, add all 5,000 image vectors, and save the index. The five indexes were built in parallel, so these times include competition for the same CPU.</dd>
+<dt>Index storage</dt>
+<dd>The size of the saved FAISS index file on disk, shown in MiB.</dd>
+<dt>Bytes per vector</dt>
+<dd>The saved index size divided by 5,000 indexed image vectors. Lower means less storage per image.</dd>
+<dt>Compression vs Flat</dt>
+<dd>Flat's index size divided by this index's size. For example, 10x means the index is about ten times smaller than Flat. A value below 1x means it is larger than Flat.</dd>
+</dl>
+<p class="ci-note"><strong>95% CI:</strong> the small range below each mean comes from repeatedly resampling the 100 captions. It shows how much the reported mean may change with a different similar caption sample.</p>
+</section>
+</main></body></html>

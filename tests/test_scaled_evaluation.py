@@ -107,6 +107,7 @@ def test_scaled_evaluation_uses_saved_indexes_and_writes_ci_report(
     assert run.summary['pq']['source_image_top1_accuracy'] == 0.0
     assert run.summary['pq']['source_image_hit_at_k'] == 1.0
     assert run.summary['pq']['semantic_precision_at_k'] is None
+    assert run.summary['pq']['median_semantic_precision_at_k'] is None
     assert (
         run.summary['flat']['confidence_intervals_95']['mean_query_latency_ms']
         is not None
@@ -119,7 +120,11 @@ def test_scaled_evaluation_uses_saved_indexes_and_writes_ci_report(
     assert run.summary_path.exists()
     assert run.report_path.exists()
     report = run.report_path.read_text(encoding='utf-8')
-    assert 'FAISS index performance on Q2' in report
+    assert 'Retrieval quality, speed, and storage on Q2' in report
+    assert 'Semantic retrieval quality' in report
+    assert 'Speed and storage' in report
+    assert 'Index fidelity checks' in report
+    assert 'Median relevant images' in report
     assert 'Source-image Hit@2' in report
     assert '95% CI' in report
     assert 'How each number is measured' in report

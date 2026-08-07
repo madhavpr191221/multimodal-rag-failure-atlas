@@ -12,6 +12,10 @@ from multimodal_rag_failure_atlas.experiment import (
     DEFAULT_MODEL,
     ImageSearch,
 )
+from multimodal_rag_failure_atlas.failure_decomposition import (
+    DEFAULT_OUTPUT as DEFAULT_FAILURE_OUTPUT,
+    run_failure_decomposition,
+)
 from multimodal_rag_failure_atlas.index_build import run_frozen_index_build
 from multimodal_rag_failure_atlas.index_benchmark import (
     DEFAULT_FROZEN_INDEX_CONFIG,
@@ -191,6 +195,33 @@ def build_parser() -> argparse.ArgumentParser:
     scaled_parser.add_argument('--skip-judge', action='store_true')
     scaled_parser.add_argument('--model', default=DEFAULT_MODEL)
     scaled_parser.add_argument('--device', default='auto')
+
+    failure_parser = commands.add_parser('analyze-index-failures')
+    failure_parser.add_argument(
+        '--query-manifest',
+        type=Path,
+        default=DEFAULT_QUERY_MANIFEST,
+    )
+    failure_parser.add_argument(
+        '--build-summary',
+        type=Path,
+        default=DEFAULT_BUILD_SUMMARY,
+    )
+    failure_parser.add_argument(
+        '--output',
+        type=Path,
+        default=DEFAULT_FAILURE_OUTPUT,
+    )
+    failure_parser.add_argument('--query-set', default='q1000')
+    failure_parser.add_argument('--top-k', type=int, default=5)
+    failure_parser.add_argument('--candidate-k', type=int, default=50)
+    failure_parser.add_argument('--vlm-cases-per-index', type=int, default=20)
+    failure_parser.add_argument('--seed', type=int, default=17)
+    failure_parser.add_argument('--judge-concurrency', type=int, default=5)
+    failure_parser.add_argument('--judge-model', default=None)
+    failure_parser.add_argument('--skip-vlm', action='store_true')
+    failure_parser.add_argument('--model', default=DEFAULT_MODEL)
+    failure_parser.add_argument('--device', default='auto')
     return parser
 
 
@@ -237,6 +268,34 @@ def main() -> None:
         print(f'Report: {run.report_path}')
         print(f'Results: {run.results_path}')
         print(f'Judgment cache: {run.cache_path}')
+        return
+
+    if args.command == 'analyze-index-failures':
+        failure_judge = (
+            None if args.skip_vlm else build_semantic_judge(args.judge_model)
+        )
+        if failure_judge is None and not args.skip_vlm:
+            raise RuntimeError(
+                'OPENAI_API_KEY is required unless --skip-vlm is supplied'
+            )
+        result = run_failure_decomposition(
+            query_manifest_path=args.query_manifest,
+            build_summary_path=args.build_summary,
+            output_directory=args.output,
+            query_set=args.query_set,
+            top_k=args.top_k,
+            candidate_k=args.candidate_k,
+            cases_per_family=args.vlm_cases_per_index,
+            seed=args.seed,
+            semantic_judge=failure_judge,
+            judge_concurrency=args.judge_concurrency,
+            model_name=args.model,
+            device=args.device,
+        )
+        print(json.dumps(result['summary'], indent=2))
+        print(f"Report: {result['report_path']}")
+        print(f"Cases: {result['cases_path']}")
+        print(f"Comparison cache: {result['cache_path']}")
         return
 
     semantic_judge = build_semantic_judge(args.judge_model)
