@@ -66,6 +66,19 @@ def build_parser() -> argparse.ArgumentParser:
     web_parser.add_argument('--port', type=int, default=7860)
     _add_common_arguments(web_parser)
 
+    compare_web_parser = commands.add_parser('compare-web')
+    compare_web_parser.add_argument(
+        '--build-summary',
+        type=Path,
+        default=DEFAULT_BUILD_SUMMARY,
+    )
+    compare_web_parser.add_argument('--top-k', type=int, default=5)
+    compare_web_parser.add_argument('--host', default='127.0.0.1')
+    compare_web_parser.add_argument('--port', type=int, default=7860)
+    compare_web_parser.add_argument('--model', default=DEFAULT_MODEL)
+    compare_web_parser.add_argument('--device', default='auto')
+    compare_web_parser.add_argument('--judge-model', default=None)
+
     benchmark_parser = commands.add_parser('benchmark')
     benchmark_parser.add_argument('--queries', type=Path, default=None)
     benchmark_parser.add_argument('--output', type=Path, default=Path('outputs/phase2'))
@@ -296,6 +309,22 @@ def main() -> None:
         print(f"Report: {result['report_path']}")
         print(f"Cases: {result['cases_path']}")
         print(f"Comparison cache: {result['cache_path']}")
+        return
+
+    if args.command == 'compare-web':
+        from multimodal_rag_failure_atlas.comparison_web import (
+            launch_comparison_web,
+        )
+
+        launch_comparison_web(
+            build_summary_path=args.build_summary,
+            default_top_k=args.top_k,
+            host=args.host,
+            port=args.port,
+            semantic_judge=build_semantic_judge(args.judge_model),
+            model_name=args.model,
+            device=args.device,
+        )
         return
 
     semantic_judge = build_semantic_judge(args.judge_model)
