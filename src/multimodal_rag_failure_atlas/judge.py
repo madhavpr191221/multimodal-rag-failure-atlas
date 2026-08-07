@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 import base64
-import json
 import math
 import mimetypes
 import os
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -26,13 +25,30 @@ GRADE_LABELS = {
 
 class RankedJudgment(BaseModel):
     rank: int = Field(ge=1)
-    relevance_grade: int = Field(ge=0, le=2)
-    label: str
-    reason: str
+    relevance_grade: Literal[0, 1, 2]
+    label: Literal['irrelevant', 'semantically close', 'highly relevant']
+    reason: str = Field(min_length=1, max_length=300)
 
 
 class SemanticJudgmentResponse(BaseModel):
-    judgments: list[RankedJudgment]
+    judgments: list[RankedJudgment] = Field(min_length=1)
+
+
+class FailureAuditResponse(BaseModel):
+    preferred: Literal['flat', 'approximate', 'tie']
+    approximate_grade: Literal[0, 1, 2]
+    severity: Literal['harmless', 'minor', 'major']
+    visual_failure_type: Literal[
+        'object',
+        'action',
+        'attribute',
+        'count',
+        'relation',
+        'context',
+        'fine_detail',
+        'other',
+    ]
+    reason: str = Field(min_length=1, max_length=400)
 
 
 class SemanticJudge(Protocol):
@@ -86,6 +102,55 @@ def _response_was_truncated(response: object) -> bool:
         return False
     incomplete_details = getattr(response, 'incomplete_details', None)
     return getattr(incomplete_details, 'reason', None) == 'max_output_tokens'
+
+
+def _parsed_response(response: object, response_model: type[BaseModel]) -> BaseModel:
+    parsed = getattr(response, 'output_parsed', None)
+    if parsed is not None:
+        return parsed
+    for output in getattr(response, 'output', []):
+        for item in getattr(output, 'content', []):
+            parsed = getattr(item, 'parsed', None)
+            if parsed is not None:
+                return parsed
+    raw = getattr(response, 'output_text', '')
+    if not raw:
+        raise RuntimeError('structured response did not contain parsed output')
+    return response_model.model_validate_json(raw)
+
+
+def _request_structured(
+    responses: object,
+    *,
+    model: str,
+    input_payload: list[dict[str, object]],
+    max_output_tokens: int,
+    response_model: type[BaseModel],
+) -> tuple[object, BaseModel]:
+    response = responses.parse(
+        model=model,
+        input=input_payload,
+        max_output_tokens=max_output_tokens,
+        text_format=response_model,
+    )
+    return response, _parsed_response(response, response_model)
+
+
+async def _request_structured_async(
+    responses: object,
+    *,
+    model: str,
+    input_payload: list[dict[str, object]],
+    max_output_tokens: int,
+    response_model: type[BaseModel],
+) -> tuple[object, BaseModel]:
+    response = await responses.parse(
+        model=model,
+        input=input_payload,
+        max_output_tokens=max_output_tokens,
+        text_format=response_model,
+    )
+    return response, _parsed_response(response, response_model)
 
 
 def merge_judgments(
@@ -211,44 +276,32 @@ class OpenAISemanticJudge:
                 }
             )
 
-        def request_judgment(max_output_tokens: int) -> object:
+        def request_judgment(max_output_tokens: int) -> tuple[object, SemanticJudgmentResponse]:
             print(
                 f'  judge request: {len(ranked_results)} images, max_output_tokens={max_output_tokens}',
                 flush=True,
             )
-            response = self.client.responses.create(  # type: ignore[attr-defined]
+            response, parsed = _request_structured(
+                self.client.responses,  # type: ignore[attr-defined]
                 model=self.model,
-                input=[{'role': 'user', 'content': content}],
+                input_payload=[{'role': 'user', 'content': content}],
                 max_output_tokens=max_output_tokens,
-                text={'format': {'type': 'json_object'}},
+                response_model=SemanticJudgmentResponse,
             )
             print('  judge response received', flush=True)
-            return response
+            return response, parsed  # type: ignore[return-value]
 
-        response = request_judgment(2000)
-        raw = getattr(response, 'output_text', '')
+        try:
+            response, parsed = request_judgment(2000)
+        except Exception as first_error:
+            try:
+                response, parsed = request_judgment(4000)
+            except Exception as error:
+                raise RuntimeError('semantic judge structured response failed twice') from error
         if getattr(response, 'status', None) == 'incomplete':
             incomplete_details = getattr(response, 'incomplete_details', None)
             if getattr(incomplete_details, 'reason', None) == 'max_output_tokens':
-                response = request_judgment(4000)
-                raw = getattr(response, 'output_text', '')
-        if not raw:
-            raise RuntimeError('semantic judge did not return text')
-
-        try:
-            parsed = SemanticJudgmentResponse.model_validate_json(raw)
-        except ValidationError as first_error:
-            try:
-                payload = json.loads(raw)
-                if isinstance(payload, dict) and 'rank' in payload:
-                    payload = {'judgments': [payload]}
-                elif isinstance(payload, list):
-                    payload = {'judgments': payload}
-                parsed = SemanticJudgmentResponse.model_validate(payload)
-            except (json.JSONDecodeError, ValidationError) as error:
-                raise RuntimeError(
-                    f'could not parse semantic judge output: {first_error}'
-                ) from error
+                _, parsed = request_judgment(4000)
 
         if len(parsed.judgments) != len(ranked_results):
             raise RuntimeError('semantic judge returned the wrong number of judgments')
@@ -290,36 +343,26 @@ class OpenAISemanticJudge:
             },
         ]
 
-        async def request_judgment(max_output_tokens: int) -> object:
-            return await self.async_client.responses.create(  # type: ignore[attr-defined]
+        async def request_judgment(
+            max_output_tokens: int,
+        ) -> tuple[object, SemanticJudgmentResponse]:
+            return await _request_structured_async(
+                self.async_client.responses,  # type: ignore[attr-defined]
                 model=self.model,
-                input=[{'role': 'user', 'content': content}],
+                input_payload=[{'role': 'user', 'content': content}],
                 max_output_tokens=max_output_tokens,
-                text={'format': {'type': 'json_object'}},
+                response_model=SemanticJudgmentResponse,
             )
 
-        response = await request_judgment(1000)
-        raw = getattr(response, 'output_text', '')
-        if _response_was_truncated(response):
-            response = await request_judgment(2000)
-            raw = getattr(response, 'output_text', '')
-        if not raw:
-            raise RuntimeError('semantic judge did not return text')
-
         try:
-            parsed = SemanticJudgmentResponse.model_validate_json(raw)
-        except ValidationError as first_error:
+            response, parsed = await request_judgment(1000)
+        except Exception as first_error:
             try:
-                payload = json.loads(raw)
-                if isinstance(payload, dict) and 'rank' in payload:
-                    payload = {'judgments': [payload]}
-                elif isinstance(payload, list):
-                    payload = {'judgments': payload}
-                parsed = SemanticJudgmentResponse.model_validate(payload)
-            except (json.JSONDecodeError, ValidationError) as error:
-                raise RuntimeError(
-                    f'could not parse semantic judge output: {first_error}'
-                ) from error
+                response, parsed = await request_judgment(2000)
+            except Exception as error:
+                raise RuntimeError('semantic judge structured response failed twice') from error
+        if _response_was_truncated(response):
+            _, parsed = await request_judgment(2000)
 
         if len(parsed.judgments) != 1 or parsed.judgments[0].rank != 1:
             raise RuntimeError('semantic judge must return exactly one rank-1 judgment')
@@ -361,36 +404,26 @@ class OpenAISemanticJudge:
             },
         ]
 
-        async def request_judgment(max_output_tokens: int) -> object:
-            return await self.async_client.responses.create(  # type: ignore[attr-defined]
+        async def request_judgment(
+            max_output_tokens: int,
+        ) -> tuple[object, SemanticJudgmentResponse]:
+            return await _request_structured_async(
+                self.async_client.responses,  # type: ignore[attr-defined]
                 model=self.model,
-                input=[{'role': 'user', 'content': content}],
+                input_payload=[{'role': 'user', 'content': content}],
                 max_output_tokens=max_output_tokens,
-                text={'format': {'type': 'json_object'}},
+                response_model=SemanticJudgmentResponse,
             )
 
-        response = await request_judgment(1000)
-        raw = getattr(response, 'output_text', '')
-        if _response_was_truncated(response):
-            response = await request_judgment(2000)
-            raw = getattr(response, 'output_text', '')
-        if not raw:
-            raise RuntimeError('semantic judge did not return text')
-
         try:
-            parsed = SemanticJudgmentResponse.model_validate_json(raw)
-        except ValidationError as first_error:
+            response, parsed = await request_judgment(1000)
+        except Exception as first_error:
             try:
-                payload = json.loads(raw)
-                if isinstance(payload, dict) and 'rank' in payload:
-                    payload = {'judgments': [payload]}
-                elif isinstance(payload, list):
-                    payload = {'judgments': payload}
-                parsed = SemanticJudgmentResponse.model_validate(payload)
-            except (json.JSONDecodeError, ValidationError) as error:
-                raise RuntimeError(
-                    f'could not parse semantic judge output: {first_error}'
-                ) from error
+                response, parsed = await request_judgment(2000)
+            except Exception as error:
+                raise RuntimeError('semantic judge structured response failed twice') from error
+        if _response_was_truncated(response):
+            _, parsed = await request_judgment(2000)
 
         if len(parsed.judgments) != 1 or parsed.judgments[0].rank != 1:
             raise RuntimeError('semantic judge must return exactly one rank-1 judgment')

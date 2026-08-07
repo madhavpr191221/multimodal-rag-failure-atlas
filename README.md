@@ -22,6 +22,26 @@ Q100 uses 100 fixed captions and Top-5 retrieval. “Relevant” means the VLM m
 
 The full [Q100 HTML report](outputs/phase3/scaled-retrieval-evaluation/q100/report.html) includes latency, storage, confidence intervals, and index-fidelity measurements. The VLM scores semantic relevance; they are not human ground-truth labels.
 
+## Latest failure analysis
+
+The Q1000 failure analysis looks at 1,000 fixed COCO captions. Flat search is the reference: for each caption, we compare the approximate index with Flat's top five images.
+
+| Index | Flat neighbours recovered in top-5 | Flat neighbours found in top-50 | Recovery after exact reranking |
+|---|---:|---:|---:|
+| Flat | 100.0% | 100.0% | 100.0% |
+| IVF-Flat | 99.0% | 99.0% | 99.0% |
+| PQ | 31.0% | 83.2% | 83.2% |
+| OPQ | 41.7% | 93.2% | 93.2% |
+| IVF-PQ | 39.0% | 88.9% | 88.9% |
+
+The interesting part is the gap between the first two PQ columns. PQ often finds the right images somewhere in its first 50 candidates, but its compressed distance scores put many of them below the final top five. Scoring those 50 candidates again with the original CLIP vectors brings the useful candidates back up. In other words, compression is not only losing images; it is also putting good candidates in the wrong order.
+
+OPQ does better than ordinary PQ: it keeps more Flat neighbours in the candidate pool and has fewer severe losses. IVF-Flat is very close to Flat, so the main problem here is not IVF routing. It is the distortion introduced by product quantization.
+
+The accompanying VLM audit contains 60 deliberately selected Flat-versus-approximate disagreements: 20 PQ, 20 OPQ, and 20 IVF-PQ cases. It is there to explain what the failures look like visually, not to replace the numerical measurements.
+
+See the [Q1000 failure-atlas report](outputs/phase3/failure-atlas-q1000/report.html) for the recovery decomposition, mechanical failure counts, reconstruction errors, and VLM case cards.
+
 ## Quickstart
 
 ### 1. Install
