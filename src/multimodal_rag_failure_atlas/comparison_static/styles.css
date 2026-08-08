@@ -32,6 +32,10 @@ h1 { margin: 0; font-size: clamp(2.8rem, 6vw, 5.5rem); line-height: .98; }
 .hero-copy { max-width: 760px; margin: 18px 0 0; color: var(--muted); font-size: 1.05rem; line-height: 1.65; }
 .report-link { flex: 0 0 auto; padding: 13px 18px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); background: rgba(255,255,255,.65); text-decoration: none; font-weight: 700; }
 .report-link.disabled { pointer-events: none; opacity: .4; }
+.experiment-tabs { display: flex; gap: 8px; margin: 28px 0 14px; padding: 4px; border-radius: 14px; background: rgba(16,33,31,.06); }
+.experiment-tab { min-height: 42px; padding: 0 16px; border: 0; border-radius: 10px; color: var(--muted); background: transparent; cursor: pointer; font-weight: 700; }
+.experiment-tab.active { color: white; background: var(--ink); }
+.experiment-panel[hidden] { display: none; }
 
 .query-panel { display: grid; grid-template-columns: minmax(280px, 1fr) 110px 190px; gap: 12px; margin-top: 32px; padding: 16px; border: 1px solid var(--line); border-radius: 22px; background: rgba(255,255,255,.78); box-shadow: 0 18px 50px rgba(28,42,38,.08); }
 .query-modes { display: flex; grid-column: 1 / -1; gap: 4px; padding: 4px; border-radius: 12px; background: rgba(16,33,31,.06); }
@@ -98,6 +102,31 @@ ol { padding-left: 19px; line-height: 1.45; }
 .empty-state { padding: 30px; border: 1px dashed var(--line); border-radius: 18px; background: rgba(255,255,255,.5); }
 .empty-state h3 { margin: 0 0 8px; }
 .empty-state p { margin: 0; color: var(--muted); }
+.generation-section { margin-top: 46px; }
+.generation-controls { display: grid; grid-template-columns: minmax(280px, 1fr) 110px 110px 190px; gap: 12px; margin-bottom: 20px; padding: 16px; border: 1px solid var(--line); border-radius: 22px; background: rgba(255,255,255,.78); box-shadow: 0 18px 50px rgba(28,42,38,.08); }
+.generation-controls label { display: grid; gap: 7px; }
+.generation-controls label span { color: var(--muted); font-size: .7rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.generation-controls button { align-self: end; min-height: 52px; border: 0; border-radius: 14px; color: white; background: linear-gradient(135deg, #176b57, #0f3932); font-weight: 700; cursor: pointer; }
+.generation-controls button:disabled { opacity: .65; cursor: wait; }
+.generation-summary-table-wrap { overflow-x: auto; margin-bottom: 18px; border: 1px solid var(--line); border-radius: 18px; background: rgba(255,255,255,.82); }
+.generation-summary-table { width: 100%; border-collapse: collapse; min-width: 700px; }
+.generation-summary-table caption { padding: 14px 16px 8px; text-align: left; color: var(--muted); font-size: .7rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.generation-summary-table th, .generation-summary-table td { padding: 11px 14px; border-top: 1px solid var(--line); text-align: left; font-size: .82rem; }
+.generation-summary-table th { color: var(--muted); font-size: .68rem; letter-spacing: .08em; text-transform: uppercase; }
+.generation-summary-table td:not(:first-child) { font-variant-numeric: tabular-nums; }
+.generation-empty { padding: 30px; border: 1px dashed var(--line); border-radius: 18px; background: rgba(255,255,255,.5); }
+.generation-empty h3 { margin: 0 0 8px; }
+.generation-empty p { margin: 0; color: var(--muted); }
+.generation-grid { display: grid; grid-template-columns: repeat(5, minmax(170px, 1fr)); gap: 12px; overflow-x: auto; }
+.generation-card { min-width: 0; overflow: hidden; padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); box-shadow: 0 12px 30px rgba(31,44,40,.06); }
+.generation-card h3 { margin: 0 0 10px; color: var(--accent); font-size: 1rem; text-transform: uppercase; }
+.generation-card img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; background: #dedbd3; }
+.generation-card p { color: var(--muted); font-size: .8rem; line-height: 1.45; }
+.generation-card .generation-scores { color: var(--ink); font-weight: 700; }
+.retrieved-captions-heading { margin: 14px 0 6px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--ink) !important; font-size: .72rem !important; font-weight: 700; }
+.retrieved-captions-list { margin: 0; padding-left: 18px; color: var(--muted); font-size: .72rem; line-height: 1.4; }
+.retrieved-captions-list li { margin-bottom: 5px; }
+.generation-error { color: var(--red) !important; }
 .atlas-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
 .atlas-toolbar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 32px; padding: 16px; border: 1px solid var(--line); border-radius: 22px; background: rgba(255,255,255,.78); box-shadow: 0 18px 50px rgba(28,42,38,.08); }
 .atlas-toolbar label { display: grid; gap: 7px; }
@@ -128,6 +157,8 @@ ol { padding-left: 19px; line-height: 1.45; }
   .top-k-field { grid-column: 1; }
   .image-preview { grid-column: 1 / -1; }
   .query-panel > #search-button { grid-column: 2; }
+  .generation-controls { grid-template-columns: 1fr 1fr; }
+  .generation-controls label:first-child, .generation-controls button { grid-column: 1 / -1; }
   .system-strip { grid-template-columns: 1fr 1fr; }
   .index-column { grid-template-columns: 1fr; }
   .index-header { border-right: 0; border-bottom: 1px solid var(--line); }
@@ -138,6 +169,10 @@ ol { padding-left: 19px; line-height: 1.45; }
   .shell { width: min(100% - 18px, 520px); padding-top: 28px; }
   .query-panel { grid-template-columns: 1fr; }
   .query-panel label:not(.top-k-field), .top-k-field, .image-preview, .query-panel > #search-button { grid-column: auto; }
+  .experiment-tabs { overflow-x: auto; }
+  .experiment-tab { white-space: nowrap; }
+  .generation-controls { grid-template-columns: 1fr; }
+  .generation-controls label:first-child, .generation-controls button { grid-column: auto; }
   .system-strip { grid-template-columns: 1fr; }
   .section-heading { align-items: start; flex-direction: column; }
   .atlas-actions { justify-content: start; }
@@ -146,4 +181,5 @@ ol { padding-left: 19px; line-height: 1.45; }
   .atlas-summary p { grid-column: 1 / -1; }
   .atlas-pair { grid-template-columns: 1fr; }
   .atlas-card-header { flex-direction: column; }
+  .generation-grid { grid-template-columns: 1fr; }
 }

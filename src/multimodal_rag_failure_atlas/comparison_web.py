@@ -20,6 +20,12 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
 from torch import Tensor
 
+from multimodal_rag_failure_atlas.caption_generation import (
+    GENERATION_MODEL,
+    CaptionIndexSuite,
+    LocalImageGenerator,
+    generate_query,
+)
 from multimodal_rag_failure_atlas.experiment import (
     DEFAULT_MODEL,
     _feature_tensor,
@@ -502,11 +508,18 @@ def create_comparison_app(
     semantic_judge: SemanticJudge | None = None,
     evaluation_report_path: str | Path = DEFAULT_EVALUATION_REPORT,
     failure_output_path: str | Path = DEFAULT_FAILURE_OUTPUT,
+    generation_device: str = 'auto',
 ) -> FastAPI:
     app = FastAPI(title='FAISS Retrieval Comparison')
     judgment_cache: dict[tuple[str, int, str], dict[str, object]] = {}
     evaluation_report_path = Path(evaluation_report_path)
     failure_atlas = FailureAtlasStore(failure_output_path)
+    generation_suite: CaptionIndexSuite | None = None
+    generation_generator = LocalImageGenerator(
+        model_id=GENERATION_MODEL,
+        device=generation_device,
+    )
+    generation_output = Path('outputs/phase4/live-generation')
 
     @app.get('/api/comparison/config')
     def config() -> dict[str, object]:
@@ -606,6 +619,43 @@ def create_comparison_app(
             },
         }
 
+    @app.post('/api/comparison/generate')
+    def generate(
+        caption: str = Query(min_length=1),
+        top_k: int = Query(default=default_top_k, ge=1, le=10),
+        seed: int = Query(default=17),
+    ) -> dict[str, object]:
+        nonlocal generation_suite
+        if generation_suite is None:
+            generation_suite = CaptionIndexSuite.from_comparison(engine)
+        records = generate_query(
+            comparison=engine,
+            suite=generation_suite,
+            query=caption,
+            output_directory=generation_output,
+            top_k=top_k,
+            seed=seed,
+            generator=generation_generator,
+            judge=semantic_judge,
+        )
+        payload = []
+        for record in records:
+            item = dict(record)
+            item['image_url'] = (
+                f"/comparison/generated-images/{Path(str(record['image_path'])).name}"
+                if not record.get('error')
+                else None
+            )
+            payload.append(item)
+        return {
+            'query': caption,
+            'results': payload,
+            'judge': {
+                'enabled': semantic_judge is not None,
+                'model': getattr(semantic_judge, 'model', None),
+            },
+        }
+
     @app.post('/api/comparison/image-search')
     async def image_search(
         image: UploadFile = File(...),
@@ -664,6 +714,15 @@ def create_comparison_app(
             raise HTTPException(status_code=404, detail='Image not found')
         return FileResponse(path)
 
+    @app.get('/comparison/generated-images/{file_name}')
+    def generated_image(file_name: str) -> FileResponse:
+        if Path(file_name).name != file_name:
+            raise HTTPException(status_code=404, detail='Generated image not found')
+        path = generation_output / file_name
+        if not path.exists():
+            raise HTTPException(status_code=404, detail='Generated image not found')
+        return FileResponse(path)
+
     @app.get('/comparison/evaluation-report')
     def evaluation_report() -> FileResponse:
         if not evaluation_report_path.exists():
@@ -699,6 +758,7 @@ def launch_comparison_web(
         default_top_k=default_top_k,
         semantic_judge=semantic_judge,
         failure_output_path=failure_output_path,
+        generation_device=device,
     )
     browser_timer = Timer(1, lambda: webbrowser.open(f'http://{host}:{port}'))
     browser_timer.daemon = True

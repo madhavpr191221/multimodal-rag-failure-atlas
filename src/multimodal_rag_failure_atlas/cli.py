@@ -5,6 +5,11 @@ import json
 from pathlib import Path
 
 from multimodal_rag_failure_atlas.benchmark_runner import run_hard_query_benchmark
+from multimodal_rag_failure_atlas.caption_generation import (
+    LocalImageGenerator,
+    generate_query,
+    run_generation_benchmark,
+)
 from multimodal_rag_failure_atlas.indexing.faiss_bundles import Phase2AIndexSpec, build_phase2a_index_bundle, build_phase2a_index_suite
 from multimodal_rag_failure_atlas.experiment import (
     DEFAULT_ANNOTATIONS,
@@ -240,6 +245,35 @@ def build_parser() -> argparse.ArgumentParser:
     failure_parser.add_argument('--skip-vlm', action='store_true')
     failure_parser.add_argument('--model', default=DEFAULT_MODEL)
     failure_parser.add_argument('--device', default='auto')
+
+    generate_parser = commands.add_parser('generate')
+    generate_parser.add_argument('query')
+    generate_parser.add_argument('--build-summary', type=Path, default=DEFAULT_BUILD_SUMMARY)
+    generate_parser.add_argument('--output', type=Path, default=Path('outputs/phase4/live-generation'))
+    generate_parser.add_argument('--top-k', type=int, default=5)
+    generate_parser.add_argument('--seed', type=int, default=17)
+    generate_parser.add_argument('--model', default=DEFAULT_MODEL)
+    generate_parser.add_argument('--device', default='auto')
+    generate_parser.add_argument('--judge-model', default=None)
+    generate_parser.add_argument('--skip-judge', action='store_true')
+
+    generation_benchmark_parser = commands.add_parser('generate-benchmark')
+    generation_benchmark_parser.add_argument(
+        '--queries', type=Path, default=Path('data/benchmarks/queries.json')
+    )
+    generation_benchmark_parser.add_argument(
+        '--build-summary', type=Path, default=DEFAULT_BUILD_SUMMARY
+    )
+    generation_benchmark_parser.add_argument(
+        '--output', type=Path, default=Path('outputs/phase4/caption-generation-v1')
+    )
+    generation_benchmark_parser.add_argument('--top-k', type=int, default=5)
+    generation_benchmark_parser.add_argument('--limit', type=int, default=20)
+    generation_benchmark_parser.add_argument('--seed', type=int, default=17)
+    generation_benchmark_parser.add_argument('--model', default=DEFAULT_MODEL)
+    generation_benchmark_parser.add_argument('--device', default='auto')
+    generation_benchmark_parser.add_argument('--judge-model', default=None)
+    generation_benchmark_parser.add_argument('--skip-judge', action='store_true')
     return parser
 
 
@@ -314,6 +348,50 @@ def main() -> None:
         print(f"Report: {result['report_path']}")
         print(f"Cases: {result['cases_path']}")
         print(f"Comparison cache: {result['cache_path']}")
+        return
+
+    if args.command in {'generate', 'generate-benchmark'}:
+        from multimodal_rag_failure_atlas.comparison_web import SavedIndexComparison
+
+        generation_judge = (
+            None if args.skip_judge else build_semantic_judge(args.judge_model)
+        )
+        if generation_judge is None and not args.skip_judge:
+            raise RuntimeError(
+                'OPENAI_API_KEY is required unless --skip-judge is supplied'
+            )
+        comparison = SavedIndexComparison(
+            build_summary_path=args.build_summary,
+            model_name=args.model,
+            device=args.device,
+        )
+        local_generator = LocalImageGenerator(device=args.device)
+        if args.command == 'generate':
+            records = generate_query(
+                comparison=comparison,
+                query=args.query,
+                output_directory=args.output,
+                top_k=args.top_k,
+                seed=args.seed,
+                generator=local_generator,
+                judge=generation_judge,
+            )
+            output_path = args.output / 'results.json'
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_text(json.dumps(records, indent=2), encoding='utf-8')
+            print(json.dumps({'result_count': len(records), 'results_path': str(output_path)}, indent=2))
+        else:
+            run = run_generation_benchmark(
+                comparison=comparison,
+                queries_path=args.queries,
+                output_directory=args.output,
+                top_k=args.top_k,
+                limit=args.limit,
+                seed=args.seed,
+                generator=local_generator,
+                judge=generation_judge,
+            )
+            print(json.dumps(run, indent=2))
         return
 
     if args.command == 'compare-web':
