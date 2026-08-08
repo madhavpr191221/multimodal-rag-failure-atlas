@@ -42,6 +42,20 @@ The accompanying VLM audit contains 60 deliberately selected Flat-versus-approxi
 
 See the [Q1000 failure-atlas report](reports/q1000-failure-atlas/report.html) for the recovery decomposition, mechanical failure counts, reconstruction errors, and VLM case cards.
 
+## Index-to-image generation
+
+The web UI also includes an `Index → Image` tab. This is a small downstream experiment:
+
+```text
+caption → caption index → top-k retrieved captions → local diffusion model → VLM judgment
+```
+
+The same caption is sent through Flat, IVF-Flat, PQ, OPQ, and IVF-PQ. Each index produces a different set of retrieved captions, and those captions are added to the generation prompt. A local Stable Diffusion 1.5 model then generates one image per index. The VLM judges query fidelity, attribute fidelity, visual coherence, unsupported details, and contradictions.
+
+This is not pixel-by-pixel comparison against a COCO image. It asks a simpler question: **does worse caption retrieval lead to a less faithful generated image?** The UI shows the generated images, scores, latency, and the exact retrieved captions used for each prompt.
+
+Caption indexes are cached locally under `outputs/phase4/caption-indexes/`. They are trained on the first generation request and loaded from disk after that. The cache is intentionally not committed to Git.
+
 ## Quickstart
 
 ### 1. Install
@@ -87,6 +101,8 @@ uv run --extra cu130 mmra compare-web
 ```
 
 Enter a caption or switch to Image mode and upload a JPEG, PNG, or WebP. The UI retrieves Top-K images from every index, displays each index as a separate row, and then judges the unique retrieved images.
+
+Use the `Retrieval Failure Atlas` tab to inspect image retrieval failures. Use the `Index → Image` tab to compare how each index's caption context affects local image generation.
 
 To browse the saved Q1000 failure cases, first run:
 
