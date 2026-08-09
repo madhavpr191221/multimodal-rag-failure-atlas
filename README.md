@@ -56,6 +56,33 @@ This is not pixel-by-pixel comparison against a COCO image. It asks a simpler qu
 
 Caption indexes are cached locally under `outputs/phase4/caption-indexes/`. They are trained on the first generation request and loaded from disk after that. The cache is intentionally not committed to Git.
 
+### Q10 generation-failure pilot
+
+The first 10-query pilot produced 50 images: one per query and index. All 50 received VLM judgments. A targeted second VLM pass examined the three weakest cases for each index. The cases were selected from low query/attribute scores or explicit contradictions, so these counts describe the selected audit set rather than the full benchmark population.
+
+The audit found 32 mechanically flagged cases overall and labeled the 15 inspected cases as follows:
+
+| Failure category | Audited cases |
+|---|---:|
+| Caption contamination | 8 |
+| Retrieval-context mismatch | 4 |
+| Action or relation loss | 2 |
+| Count loss | 1 |
+
+These labels mean:
+
+| Term | Meaning |
+|---|---|
+| Caption contamination | An unrelated retrieved caption introduces the wrong object, scene, or detail into the generation prompt. |
+| Retrieval-context mismatch | The retrieved captions broadly describe a different subject or situation from the original query. |
+| Action or relation loss | The main objects are present, but the requested action or relationship is missing or wrong—for example, a dog beside a table instead of under it. |
+| Count loss | The generated image contains the wrong number of requested objects. |
+| Attribute loss | A requested property is missing or changed, such as black becoming brown. |
+| Generation artifact | The retrieved context is reasonable, but the generated image has visual, anatomical, or compositional defects. |
+| Judge ambiguity | The image or evidence is too unclear to assign a confident failure category. |
+
+The practical pattern is clear: misleading retrieved captions can steer the generator toward the wrong object or scene. Examples include a black dog becoming a horse, two dogs becoming sheep or cattle, and a dog-under-a-table query becoming people around a table. `IVF-PQ` was the weakest downstream index in this pilot, but the audit is diagnostic rather than a final unbiased failure-rate estimate. The [generation failure report](outputs/phase4/caption-generation-q10/generation-failure-report.html) contains the case cards, retrieved captions, generated images, and VLM explanations.
+
 ## Quickstart
 
 ### 1. Install
