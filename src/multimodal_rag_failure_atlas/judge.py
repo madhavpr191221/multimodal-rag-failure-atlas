@@ -65,6 +65,26 @@ class GenerationJudgment(BaseModel):
     overall_reason: str = Field(min_length=1, max_length=600)
 
 
+class GenerationFailureAudit(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+
+    failure_category: Literal[
+        'retrieval_context_mismatch',
+        'attribute_loss',
+        'action_or_relation_loss',
+        'count_loss',
+        'caption_contamination',
+        'generation_artifact',
+        'judge_ambiguity',
+        'no_clear_failure',
+    ]
+    severity: Literal['minor', 'moderate', 'major']
+    reason: str = Field(min_length=1, max_length=600)
+    retrieval_evidence: str = Field(min_length=1, max_length=400)
+    generation_evidence: str = Field(min_length=1, max_length=400)
+    confidence: Literal['low', 'medium', 'high']
+
+
 class SemanticJudge(Protocol):
     def judge(
         self,
@@ -479,6 +499,53 @@ class OpenAISemanticJudge:
                 max_output_tokens=4000,
                 response_model=GenerationJudgment,
             )
+        return parsed.model_dump()
+
+    def audit_generated_failure(
+        self,
+        query: str,
+        retrieved_captions: list[str],
+        image_path: str | Path,
+        generation_judgment: dict[str, object],
+    ) -> dict[str, object]:
+        instructions = [
+            'Analyze a generated-image failure in a retrieval-conditioned generation pipeline.',
+            'Inspect the generated image pixels and the retrieved captions.',
+            'Use the original query and the existing scores as context, not as unquestionable truth.',
+            'Choose exactly one failure category from this list:',
+            'retrieval_context_mismatch: retrieved captions do not describe the query.',
+            'attribute_loss: an object attribute such as color, size, or identity is wrong or missing.',
+            'action_or_relation_loss: an action or spatial relationship is wrong or missing.',
+            'count_loss: the number of requested objects is wrong or unclear.',
+            'caption_contamination: an unrelated retrieved caption appears to steer the result.',
+            'generation_artifact: context is adequate but the image has a visual or anatomical failure.',
+            'judge_ambiguity: the evidence is too ambiguous for a confident category.',
+            'no_clear_failure: the image is acceptable despite a low or borderline score.',
+            'Do not claim that a particular index mechanically caused the failure.',
+            'Separate evidence about retrieved captions from evidence about the generated image.',
+            'Return only the requested structured response.',
+        ]
+        captions = '\n'.join(
+            f'{index}. {caption}'
+            for index, caption in enumerate(retrieved_captions, start=1)
+        )
+        content: list[dict[str, object]] = [
+            {'type': 'input_text', 'text': '\n'.join(instructions)},
+            {'type': 'input_text', 'text': f'Original query caption: {query}'},
+            {'type': 'input_text', 'text': f'Retrieved captions:\n{captions}'},
+            {
+                'type': 'input_text',
+                'text': f'Existing generation judgment:\n{generation_judgment}',
+            },
+            {'type': 'input_image', 'image_url': _image_data_url(Path(image_path))},
+        ]
+        _, parsed = _request_structured(
+            self.client.responses,  # type: ignore[union-attr]
+            model=self.model,
+            input_payload=[{'role': 'user', 'content': content}],
+            max_output_tokens=2000,
+            response_model=GenerationFailureAudit,
+        )
         return parsed.model_dump()
 
 

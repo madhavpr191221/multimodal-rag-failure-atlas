@@ -21,6 +21,9 @@ from multimodal_rag_failure_atlas.failure_decomposition import (
     DEFAULT_OUTPUT as DEFAULT_FAILURE_OUTPUT,
     run_failure_decomposition,
 )
+from multimodal_rag_failure_atlas.generation_failure_analysis import (
+    analyze_generation_failures,
+)
 from multimodal_rag_failure_atlas.index_build import run_frozen_index_build
 from multimodal_rag_failure_atlas.index_benchmark import (
     DEFAULT_FROZEN_INDEX_CONFIG,
@@ -274,6 +277,20 @@ def build_parser() -> argparse.ArgumentParser:
     generation_benchmark_parser.add_argument('--device', default='auto')
     generation_benchmark_parser.add_argument('--judge-model', default=None)
     generation_benchmark_parser.add_argument('--skip-judge', action='store_true')
+
+    generation_failure_parser = commands.add_parser('analyze-generation-failures')
+    generation_failure_parser.add_argument(
+        '--results',
+        type=Path,
+        default=Path('outputs/phase4/caption-generation-q10/results.json'),
+    )
+    generation_failure_parser.add_argument(
+        '--output',
+        type=Path,
+        default=Path('outputs/phase4/caption-generation-q10'),
+    )
+    generation_failure_parser.add_argument('--cases-per-index', type=int, default=3)
+    generation_failure_parser.add_argument('--judge-model', default=None)
     return parser
 
 
@@ -348,6 +365,21 @@ def main() -> None:
         print(f"Report: {result['report_path']}")
         print(f"Cases: {result['cases_path']}")
         print(f"Comparison cache: {result['cache_path']}")
+        return
+
+    if args.command == 'analyze-generation-failures':
+        failure_judge = build_semantic_judge(args.judge_model)
+        if failure_judge is None:
+            raise RuntimeError(
+                'OPENAI_API_KEY is required for analyze-generation-failures'
+            )
+        result = analyze_generation_failures(
+            results_path=args.results,
+            output_directory=args.output,
+            judge=failure_judge,
+            cases_per_index=args.cases_per_index,
+        )
+        print(json.dumps(result, indent=2))
         return
 
     if args.command in {'generate', 'generate-benchmark'}:
