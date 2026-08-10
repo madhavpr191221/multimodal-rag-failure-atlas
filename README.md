@@ -83,6 +83,20 @@ These labels mean:
 
 The practical pattern is clear: misleading retrieved captions can steer the generator toward the wrong object or scene. Examples include a black dog becoming a horse, two dogs becoming sheep or cattle, and a dog-under-a-table query becoming people around a table. `IVF-PQ` was the weakest downstream index in this pilot, but the audit is diagnostic rather than a final unbiased failure-rate estimate. The [generation failure report](outputs/phase4/caption-generation-q10/generation-failure-report.html) contains the case cards, retrieved captions, generated images, and VLM explanations.
 
+### Joined retrieval-to-generation evaluation
+
+The Phase 5 linker connects the retrieval and generation measurements instead of reporting them separately. It reuses the same ten queries and saved Q10 generated images. For each caption index, it measures exact-neighbour recovery, top-50 candidate coverage, exact reranking recovery, VLM relevance of the associated retrieved images, and the saved generation scores.
+
+| Index | Caption recovery@5 | VLM retrieval grade (0-2) | Generation fidelity | Attributes / relations |
+|---|---:|---:|---:|---:|
+| Flat | 100.0% | 1.14 | 4.20 | 3.90 |
+| IVF-Flat | 98.0% | 1.10 | 3.60 | 3.60 |
+| PQ | 26.0% | 0.90 | 4.00 | 3.80 |
+| OPQ | 66.0% | 1.12 | 4.00 | 3.60 |
+| IVF-PQ | 40.0% | 0.96 | 3.40 | 3.10 |
+
+Across the 50 query/index rows, retrieval VLM grade and generation fidelity had a descriptive Spearman correlation of `0.415`. This is an association, not proof that retrieval caused the generation score. The [formal linked report](outputs/phase5/retrieval-generation-link/report.html) contains the methodology, full table, scatter plot, and query-level evidence. The [worked example](docs/portfolio/retrieval_generation_link_explained.md) explains the pipeline with a concrete dog-and-street query.
+
 ## Quickstart
 
 ### 1. Install
