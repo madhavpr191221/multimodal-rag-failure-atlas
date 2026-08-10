@@ -36,6 +36,11 @@ from multimodal_rag_failure_atlas.query_manifest import (
     DEFAULT_QUERY_MANIFEST,
     build_nested_caption_manifest,
 )
+from multimodal_rag_failure_atlas.retrieval_generation_link import (
+    DEFAULT_GENERATION_RESULTS,
+    DEFAULT_OUTPUT as DEFAULT_LINK_OUTPUT,
+    run_retrieval_generation_link,
+)
 from multimodal_rag_failure_atlas.scaled_evaluation import (
     DEFAULT_BUILD_SUMMARY,
     DEFAULT_OUTPUT_ROOT,
@@ -291,6 +296,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     generation_failure_parser.add_argument('--cases-per-index', type=int, default=3)
     generation_failure_parser.add_argument('--judge-model', default=None)
+
+    link_parser = commands.add_parser('link-evaluate')
+    link_parser.add_argument('--queries', type=Path, default=Path('data/benchmarks/queries.json'))
+    link_parser.add_argument('--generation-results', type=Path, default=DEFAULT_GENERATION_RESULTS)
+    link_parser.add_argument('--build-summary', type=Path, default=DEFAULT_BUILD_SUMMARY)
+    link_parser.add_argument('--output', type=Path, default=DEFAULT_LINK_OUTPUT)
+    link_parser.add_argument('--top-k', type=int, default=5)
+    link_parser.add_argument('--candidate-k', type=int, default=50)
+    link_parser.add_argument('--limit', type=int, default=10)
+    link_parser.add_argument('--judge-concurrency', type=int, default=5)
+    link_parser.add_argument('--judge-model', default=None)
+    link_parser.add_argument('--skip-vlm', action='store_true')
+    link_parser.add_argument('--model', default=DEFAULT_MODEL)
+    link_parser.add_argument('--device', default='auto')
     return parser
 
 
@@ -380,6 +399,32 @@ def main() -> None:
             cases_per_index=args.cases_per_index,
         )
         print(json.dumps(result, indent=2))
+        return
+
+    if args.command == 'link-evaluate':
+        from multimodal_rag_failure_atlas.comparison_web import SavedIndexComparison
+
+        link_judge = None if args.skip_vlm else build_semantic_judge(args.judge_model)
+        if link_judge is None and not args.skip_vlm:
+            raise RuntimeError('OPENAI_API_KEY is required unless --skip-vlm is supplied')
+        comparison = SavedIndexComparison(
+            build_summary_path=args.build_summary,
+            model_name=args.model,
+            device=args.device,
+        )
+        result = run_retrieval_generation_link(
+            comparison=comparison,
+            queries_path=args.queries,
+            generation_results_path=args.generation_results,
+            output_directory=args.output,
+            top_k=args.top_k,
+            candidate_k=args.candidate_k,
+            limit=args.limit,
+            semantic_judge=link_judge,
+            judge_concurrency=args.judge_concurrency,
+        )
+        print(json.dumps(result, indent=2))
+        print(f'Report: {result["report_path"]}')
         return
 
     if args.command in {'generate', 'generate-benchmark'}:
