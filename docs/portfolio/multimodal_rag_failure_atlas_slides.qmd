@@ -1,0 +1,65 @@
+---
+title: "Multimodal Retrieval Failure Atlas"
+subtitle: "Five-slide interview walkthrough"
+author: "Madhav"
+format:
+  revealjs:
+    theme: simple
+    slide-number: true
+    transition: none
+---
+
+## 1. The problem
+
+Approximate vector indexes save memory and time, but can change the neighbours returned to a multimodal system.
+
+The project asks:
+
+> What does each index lose, why does it lose it, and does that loss affect image generation?
+
+The corpus is 5,000 COCO images and captions. CLIP provides a shared text/image embedding space.
+
+## 2. Five index families
+
+| Index | Approximation |
+|---|---|
+| Flat | None; exact reference |
+| IVF-Flat | Coarse cluster routing |
+| PQ | Product-quantized vectors |
+| OPQ | Rotation plus product quantization |
+| IVF-PQ | Routing plus quantization |
+
+The same queries and same corpus are used for every index.
+
+## 3. The main retrieval finding
+
+![Retrieval recovery](assets/figures/retrieval_recovery.png)
+
+PQ recovered 31.0% of Flat's exact top-five neighbours. However, 83.2% appeared in its top-50 candidate pool. Exact reranking recovered that 83.2%.
+
+**Interpretation:** much of PQ's loss is rank distortion from approximate distances, not total candidate disappearance.
+
+## 4. Why the failure atlas exists
+
+The report separates:
+
+- routing omissions;
+- quantized rank displacement;
+- severe displacement;
+- candidate omission;
+- reconstruction error;
+- recovery after exact reranking.
+
+![Compression and recovery](assets/figures/compression_recovery.png)
+
+This makes the index trade-off inspectable instead of reducing it to “PQ is worse.”
+
+## 5. Retrieval affects generation
+
+Caption query → retrieve similar captions → construct a prompt → generate locally → judge with a multimodal model.
+
+![Generation scores](assets/figures/generation_scores.png)
+
+The Q10 pilot suggests that poorer caption retrieval can reduce fidelity to attributes and relationships, especially for IVF-PQ. The next step is a larger controlled study, not a stronger claim.
+
+**Takeaway:** the project connects index mechanics to a downstream multimodal outcome while preserving the ability to inspect the failure in between.

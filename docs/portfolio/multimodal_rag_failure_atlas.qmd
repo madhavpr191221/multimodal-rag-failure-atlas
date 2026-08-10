@@ -1,0 +1,67 @@
+---
+title: "Multimodal Retrieval Failure Atlas"
+subtitle: "Approximate indexes, failure mechanisms, and downstream image generation"
+author: "Madhav"
+format:
+  html:
+    toc: true
+    number-sections: true
+    theme: cosmo
+    code-fold: true
+---
+
+This is the polished web version of the portfolio artifact. The detailed Markdown memo remains the source of truth: [read the full technical memo](multimodal_rag_failure_atlas_portfolio.md).
+
+## The question
+
+When an image retrieval index is compressed or approximate, what does it lose, why does it lose it, and does that loss affect a downstream image-generation task?
+
+## The result in one sentence
+
+PQ recovered **31.0%** of Flat's exact top-five neighbours, but its top-50 candidate pool contained **83.2%** of them. Exact reranking recovered that 83.2%, showing that compressed distances often misrank candidates rather than completely omit them.
+
+![Q1000 retrieval recovery](assets/figures/retrieval_recovery.png)
+
+## The systems compared
+
+| Index | Main idea | Q1000 exact-neighbour recovery@5 |
+|---|---|---:|
+| Flat | Exhaustive full-vector search | 100.0% |
+| IVF-Flat | Route to selected clusters, keep full vectors | 99.0% |
+| PQ | Store product-quantized codes | 31.0% |
+| OPQ | Rotate before product quantization | 41.7% |
+| IVF-PQ | Route and quantize | 39.0% |
+
+![Compression-recovery trade-off](assets/figures/compression_recovery.png)
+
+## The downstream test
+
+Retrieved captions condition a local diffusion model. A multimodal judge scores each generated image for:
+
+- fidelity to the original query;
+- requested attributes and relationships;
+- visual coherence.
+
+![Generation scores](assets/figures/generation_scores.png)
+
+The Q10 pilot found lower attribute/relation scores for IVF-PQ than Flat. This is a small pilot, not a universal claim, but it demonstrates how retrieval errors can propagate into a generative system.
+
+## The joined result
+
+Using the same ten queries, the retrieval VLM score and saved generation score can be compared directly:
+
+| Index | Caption recovery@5 | VLM retrieval grade | Generation fidelity | Attributes / relations |
+|---|---:|---:|---:|---:|
+| Flat | 100.0% | 1.14 | 4.20 | 3.90 |
+| IVF-Flat | 98.0% | 1.10 | 3.60 | 3.60 |
+| PQ | 26.0% | 0.90 | 4.00 | 3.80 |
+| OPQ | 66.0% | 1.12 | 4.00 | 3.60 |
+| IVF-PQ | 40.0% | 0.96 | 3.40 | 3.10 |
+
+Across the 50 paired rows, the descriptive Spearman correlation between retrieval VLM grade and generation fidelity was 0.415. This is a small pilot and not a causal claim, but it connects the retrieval and generation measurements in one experiment.
+
+## Why it matters
+
+The project does not report only one retrieval number. It separates routing omissions, quantized rank displacement, candidate coverage, exact reranking recovery, storage, compression, latency, and downstream semantic effects.
+
+For the full failure taxonomy, equations, visual cases, limitations, and reproduction commands, see the [complete Markdown artifact](multimodal_rag_failure_atlas_portfolio.md).
